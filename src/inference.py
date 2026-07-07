@@ -14,8 +14,15 @@ CAPACITY_KWH = {
     3: 21000
 }
 
+# 💡 Grid Search를 통해 탐색된 각 그룹별 FICR(정산금) 최적화 보정 상수
+POST_PROCESS_PARAMS = {
+    1: {'alpha': 1.02, 'beta': 290.0},
+    2: {'alpha': 1.00, 'beta': 290.0},
+    3: {'alpha': 1.06, 'beta': 110.0}
+}
+
 def main():
-    print("Starting inference (Ensemble + Post-processing)...")
+    print("Starting inference (Ensemble + FICR Post-processing Tuning)...")
     
     # 1. 제출 양식 로드
     sub_path = "open/sample_submission.csv"
@@ -65,13 +72,13 @@ def main():
         # 앙상블 (단순 평균)
         preds = 0.5 * lgb_preds + 0.5 * xgb_preds
         
-        # 💡 [후처리 1] 물리적 한계점 클리핑 (0 ~ 설비용량 범위로 제한)
-        # 발전량은 0 미만으로 내려갈 수 없고, 설비용량(Capacity)을 초과해 발전할 수 없음.
+        # 💡 [후처리 1] FICR 저격용 보정 스케일러 적용 (Scale & Bias)
+        params = POST_PROCESS_PARAMS[g]
+        preds = preds * params['alpha'] + params['beta']
+        
+        # 💡 [후처리 2] 물리적 한계점 클리핑 (0 ~ 설비용량 범위로 제한)
         capacity = CAPACITY_KWH[g]
         preds = np.clip(preds, 0, capacity)
-        
-        # 💡 [후처리 2] 소수점 단위 클리핑 혹은 최적화
-        # 예측 발전량의 음수 방지 및 실수형 유지
         
         # 임시 데이터프레임 매칭
         pred_temp = pd.DataFrame({
@@ -91,7 +98,7 @@ def main():
     # 2. 최종 제출 파일 저장 (UTF-8 규격 준수)
     output_path = "submission.csv"
     sub_df.to_csv(output_path, index=False, encoding='utf-8')
-    print(f"Inference completed successfully! Final ensemble submission saved to {output_path}")
+    print(f"Inference completed successfully! Final tuned ensemble submission saved to {output_path}")
     print(sub_df.head(10))
 
 if __name__ == '__main__':

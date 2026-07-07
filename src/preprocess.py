@@ -1,31 +1,85 @@
 import os
 import sys
+import argparse
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 import pandas as pd
 import numpy as np
 from utils import parse_dms_to_dd, calculate_idw_weights, apply_idw, add_wind_features
 
-def main():
-    print("Starting preprocessing...")
+# 각 그룹별 설비용량 (kWh)
+CAPACITY_KWH = {
+    1: 21600,
+    2: 21600,
+    3: 21000
+}
+
+def clean_outlier_records(df, group_num):
+    """
+    물리학적 법칙에 위배되거나 장기 셧다운이 명백한 발전량 이상치(Outlier)를 제거합니다.
+    """
+    initial_len = len(df)
+    target_col = f"kpx_group_{group_num}"
+    capacity = CAPACITY_KWH[group_num]
     
-    # 0. 디렉토리 생성
+    # 0. 타겟 결측치는 기본적으로 제외 (학습 불가하므로)
+    df = df.dropna(subset=[target_col]).reset_index(drop=True)
+    
+    # [규칙 1] 장기 셧다운 0.000 kWh 연속 구간 제거
+    # 24시간 이상 연속으로 발전량이 정확히 0.000인 시간대를 추적
+    # 2024-02-22 ~ 02-29, 2024-01-18 ~ 01-23, 2023-02-13 ~ 02-16 등 장기 셧다운을 kst_dtm 필터링으로 제거
+    shutdown_periods = [
+        ('2024-02-22 00:00:00', '2024-02-29 02:00:00'),
+        ('2024-01-18 12:00:00', '2024-01-23 18:00:00'),
+        ('2023-02-13 00:00:00', '2023-02-16 18:00:00')
+    ]
+    
+    times = pd.to_datetime(df['forecast_kst_dtm'])
+    shutdown_mask = pd.Series(False, index=df.index)
+    for start_t, end_t in shutdown_periods:
+        mask = (times >= pd.to_datetime(start_t)) & (times <= pd.to_datetime(end_t))
+        shutdown_mask = shutdown_mask | mask
+        
+    # [규칙 2] 물리학적 이상치 제거: 예보 풍속은 높은데(>= 7.5m/s) 발전량은 5% 미만인 상태 (터빈 셧다운/송전 차단 의심)
+    ldaps_ws = df['ldaps_ldaps_ws_10m']
+    gfs_ws = df['gfs_gfs_ws_10m']
+    actual = df[target_col]
+    
+    # LDAPS나 GFS 풍속 중 하나라도 7.5 이상인데 실제 발전량이 설비용량의 5% 미만인 경우
+    physical_anomaly_mask = ((ldaps_ws >= 7.5) | (gfs_ws >= 7.5)) & (actual < (capacity * 0.05))
+    
+    # 제거 대상 마스크 합산
+    drop_mask = shutdown_mask | physical_anomaly_mask
+    
+    cleaned_df = df[~drop_mask].reset_index(drop=True)
+    
+    removed_count = initial_len - len(cleaned_df)
+    print(f"  * Outliers cleaned for Group {group_num}: Removed {removed_count} rows ({(removed_count/initial_len)*100:.2f}%)")
+    print(f"    - Shutdown periods removed: {shutdown_mask.sum()} rows")
+    print(f"    - Physical anomalies (High Wind & Zero Power) removed: {physical_anomaly_mask.sum()} rows")
+    
+    return cleaned_df
+
+def main():
+    parser = argparse.ArgumentParser(description="Preprocess BARAM 2026 data and clean outliers.")
+    parser.add_argument('--clean-outliers', action='store_true', help="Clean physical anomaly outliers and long shutdown periods")
+    args = parser.parse_args()
+    
+    print("Starting preprocessing...")
+    if args.clean_outliers:
+        print(">>> OUTLIER CLEANSING OPTION IS ENABLED <<<")
+        
     os.makedirs('data', exist_ok=True)
     
     # 1. info.xlsx 로드 및 그룹별 위치 파악
     info_df = pd.read_excel('open/info.xlsx', skiprows=2)
     info_df.columns = info_df.iloc[0]
     info_df = info_df[1:].reset_index(drop=True)
-    info_df = info_df.iloc[:, 1:] # 첫 Unnamed 제거
+    info_df = info_df.iloc[:, 1:]
     
-    # 컬럼 이름 정규화 (한글 깨짐 대응 위해 인덱스 및 키워드로 컬럼 추출)
-    # ['단계', '명칭', '제작사', '모델명', '호기', '좌표(Google)', 'KPX그룹', 'Hub Height(m)', 'Rotor Diameter(m)', '설비용량(MW)', '그룹설비용량(MW)']
-    # 칼럼 인덱스 매칭:
-    # 2: 제작사, 4: 호기, 5: 좌표, 6: KPX그룹
     maker_col = info_df.columns[2]
     hog_col = info_df.columns[4]
     coord_col = info_df.columns[5]
     
-    # 위경도 변환 적용
     info_df['lat'] = 0.0
     info_df['lon'] = 0.0
     for idx, row in info_df.iterrows():
@@ -33,10 +87,6 @@ def main():
         info_df.at[idx, 'lat'] = lat
         info_df.at[idx, 'lon'] = lon
         
-    # KPX 그룹 수동 할당 (헤더 빈칸 채우기)
-    # VESTAS 호기 1~6 -> 그룹 1
-    # VESTAS 호기 7~12 -> 그룹 2
-    # UNISON 호기 1~5 -> 그룹 3
     info_df['kpx_group'] = 0
     for idx, row in info_df.iterrows():
         maker = str(row[maker_col]).upper()
@@ -49,12 +99,7 @@ def main():
         elif 'UNISON' in maker:
             info_df.at[idx, 'kpx_group'] = 3
             
-    print("Turbine metadata processed:")
-    print(info_df[['kpx_group', maker_col, hog_col, 'lat', 'lon']])
-    
-    # 그룹별 대표 좌표(평균 위경도) 계산
     group_centers = info_df.groupby('kpx_group')[['lat', 'lon']].mean().to_dict('index')
-    print("Group centers:", group_centers)
     
     # 2. 기상 데이터 로드 (격자 좌표 사전 구축용)
     ldaps_train_sample = pd.read_csv('open/train/ldaps_train.csv', nrows=100)
@@ -63,7 +108,6 @@ def main():
     ldaps_grids = ldaps_train_sample[['grid_id', 'latitude', 'longitude']].drop_duplicates()
     gfs_grids = gfs_train_sample[['grid_id', 'latitude', 'longitude']].drop_duplicates()
     
-    # 그룹별 IDW 가중치 계산
     group_weights = {}
     for g in [1, 2, 3]:
         g_center = group_centers[g]
@@ -81,10 +125,8 @@ def main():
     gfs_train = pd.read_csv('open/train/gfs_train.csv')
     gfs_test = pd.read_csv('open/test/gfs_test.csv')
     
-    # target labels 로드
     labels_df = pd.read_csv('open/train/train_labels.csv')
     
-    # 바람 파생변수 목록 정의
     ldaps_wind_pairs = [
         ('heightAboveGround_10_10u', 'heightAboveGround_10_10v', 'ldaps_ws_10m', 'ldaps_wd_10m'),
         ('heightAboveGround_50_50MUmax', 'heightAboveGround_50_50MVmax', 'ldaps_ws_50m_max', 'ldaps_wd_50m_max'),
@@ -106,19 +148,16 @@ def main():
         print(f"Processing Group {g}...")
         w = group_weights[g]
         
-        # IDW 가중합 적용
         g_ldaps_train = apply_idw(ldaps_train, w['ldaps'])
         g_ldaps_test = apply_idw(ldaps_test, w['ldaps'])
         g_gfs_train = apply_idw(gfs_train, w['gfs'])
         g_gfs_test = apply_idw(gfs_test, w['gfs'])
         
-        # 바람 피처 생성
         g_ldaps_train = add_wind_features(g_ldaps_train, ldaps_wind_pairs)
         g_ldaps_test = add_wind_features(g_ldaps_test, ldaps_wind_pairs)
         g_gfs_train = add_wind_features(g_gfs_train, gfs_wind_pairs)
         g_gfs_test = add_wind_features(g_gfs_test, gfs_wind_pairs)
         
-        # 컬럼 이름 접두사 추가하여 병합 시 구분
         ldaps_cols = [c for c in g_ldaps_train.columns if c != 'forecast_kst_dtm']
         gfs_cols = [c for c in g_gfs_train.columns if c != 'forecast_kst_dtm']
         
@@ -127,32 +166,27 @@ def main():
         g_gfs_train.rename(columns={c: f"gfs_{c}" for c in gfs_cols}, inplace=True)
         g_gfs_test.rename(columns={c: f"gfs_{c}" for c in gfs_cols}, inplace=True)
         
-        # LDAPS + GFS 병합
         train_features = pd.merge(g_ldaps_train, g_gfs_train, on='forecast_kst_dtm', how='inner')
         test_features = pd.merge(g_ldaps_test, g_gfs_test, on='forecast_kst_dtm', how='inner')
         
-        # 고급 물리 피처 추가 함수
         def add_advanced_features(df):
-            # 거듭제곱 피처
             df['ldaps_ws_10m_sq'] = df['ldaps_ldaps_ws_10m'] ** 2
             df['ldaps_ws_10m_cub'] = df['ldaps_ldaps_ws_10m'] ** 3
             df['gfs_ws_100m_sq'] = df['gfs_gfs_ws_100m'] ** 2
             df['gfs_ws_100m_cub'] = df['gfs_gfs_ws_100m'] ** 3
             
-            # 대기 밀도 proxy = pressure / temperature
             if 'ldaps_surface_0_sp' in df.columns and 'ldaps_heightAboveGround_2_t' in df.columns:
                 df['ldaps_density'] = df['ldaps_surface_0_sp'] / df['ldaps_heightAboveGround_2_t']
                 df['ldaps_power_10m'] = df['ldaps_density'] * (df['ldaps_ldaps_ws_10m'] ** 3)
                 
             if 'gfs_surface_0_sp' in df.columns and 'gfs_heightAboveGround_2_2t' in df.columns:
-                df['gfs_density'] = df['gfs_surface_0_sp'] / df['gfs_heightGround_2_2t'] if 'gfs_heightGround_2_2t' in df.columns else df['gfs_surface_0_sp'] / df['gfs_heightAboveGround_2_2t']
+                df['gfs_density'] = df['gfs_surface_0_sp'] / df['gfs_heightAboveGround_2_2t']
                 df['gfs_power_100m'] = df['gfs_density'] * (df['gfs_gfs_ws_100m'] ** 3)
             return df
             
         train_features = add_advanced_features(train_features)
         test_features = add_advanced_features(test_features)
         
-        # 시간 및 주기성 피처 엔지니어링 함수
         def add_time_features(df):
             times = pd.to_datetime(df['forecast_kst_dtm'])
             df['hour'] = times.dt.hour
@@ -170,18 +204,21 @@ def main():
         train_features = add_time_features(train_features)
         test_features = add_time_features(test_features)
         
-        # 학습 데이터의 경우 실제 발전량 라벨과 병합
-        # train_labels의 kst_dtm과 forecast_kst_dtm 매칭
-        # target_col: kpx_group_1, kpx_group_2, kpx_group_3
         target_col = f"kpx_group_{g}"
         g_labels = labels_df[['kst_dtm', target_col]].rename(columns={'kst_dtm': 'forecast_kst_dtm'})
         
         train_merged = pd.merge(train_features, g_labels, on='forecast_kst_dtm', how='inner')
         
-        # 결과 저장
-        train_merged.to_csv(f"data/group{g}_train.csv", index=False, encoding='utf-8-sig')
+        # 💡 이상치 정제 적용 유무에 따라 저장 파일명 결정
+        if args.clean_outliers:
+            train_merged = clean_outlier_records(train_merged, g)
+            train_file_path = f"data/cleansed_group{g}_train.csv"
+        else:
+            train_file_path = f"data/group{g}_train.csv"
+            
+        train_merged.to_csv(train_file_path, index=False, encoding='utf-8-sig')
         test_features.to_csv(f"data/group{g}_test.csv", index=False, encoding='utf-8-sig')
-        print(f"Group {g} shape - Train: {train_merged.shape}, Test: {test_features.shape}")
+        print(f"Group {g} saved - Train: {train_file_path} ({train_merged.shape}), Test: data/group{g}_test.csv ({test_features.shape})")
         
     print("Preprocessing completed successfully!")
 

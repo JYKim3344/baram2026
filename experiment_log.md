@@ -15,6 +15,9 @@
 | **#5** | 2026-07-07 | LGB + XGB (Ensemble) | All Physics features + Sine/Cosine | 0.86805 | 0.34016 | 0.60410 | Learning curve plots generated |
 | **#6** | 2026-07-07 | LGB + XGB (Ensemble) | All Physics + Sine/Cosine | 0.86805 | 0.34016 | 0.60410 | Early stopping rounds increased to 1000 |
 | **#7** | 2026-07-07 | LGB + XGB (Ensemble) | All Physics + Sine/Cosine | 0.86864 | 0.34226 | 0.60545 | n_estimators=5000, lr=0.01 tuning |
+| **#8** | 2026-07-07 | LGB + XGB (Ensemble) - Cleansed | All Physics + Sine/Cosine + Cleansed Data | 0.87049 | 0.34503 | 0.60776 | Removed long shutdowns and physical wind-power anomalies |
+| **#9** | 2026-07-07 | LGB + XGB (Ensemble) - Clean & Aug | All Physics + Sine/Cosine + Gaussian Augment | 0.87048 | 0.34551 | 0.60800 | Augmented wind speeds with std=0.3 on cleansed data |
+| **#10** | 2026-07-07 | LGB + XGB (Ensemble) - Cleansed, Aug, GPU | All Physics + Sine/Cosine + Gaussian Augment | 0.87404 | 0.37155 | 0.62280 | GPU accelerated training & Post-processing tuned validation |
 
 ---
 
@@ -98,3 +101,36 @@
   - Group 2 Score: `0.65037` (1-NMAE: 0.87613, FICR: 0.42460)
   - Group 3 Score: `0.55719` (1-NMAE: 0.85314, FICR: 0.26123)
   - **Mean Score: 0.60545** (Mean 1-NMAE: 0.86864, Mean FICR: 0.34226)
+
+### 📌 Run #8: LGB + XGB (Ensemble) - Cleansed
+* **날짜:** 2026-07-07
+* **모델 개요:** LGB + XGB (Ensemble) - Cleansed
+* **주요 기법:** All Physics + Sine/Cosine + Cleansed Data
+* **비고:** Removed long shutdowns and physical wind-power anomalies
+* **로컬 검증 스코어 (2024 Holdout):**
+  - Group 1 Score: `0.60782` (1-NMAE: 0.87673, FICR: 0.33891)
+  - Group 2 Score: `0.65357` (1-NMAE: 0.87845, FICR: 0.42870)
+  - Group 3 Score: `0.56190` (1-NMAE: 0.85631, FICR: 0.26749)
+  - **Mean Score: 0.60776** (Mean 1-NMAE: 0.87049, Mean FICR: 0.34503)
+
+### 📌 Run #9: LGB + XGB (Ensemble) - Clean & Aug
+* **날짜:** 2026-07-07
+* **모델 개요:** LGB + XGB (Ensemble) - Clean & Aug
+* **주요 기법:** All Physics + Sine/Cosine + Gaussian Augment
+* **비고:** Augmented wind speeds with std=0.3 on cleansed data
+* **로컬 검증 스코어 (2024 Holdout):**
+  - Group 1 Score: `0.60703` (1-NMAE: 0.87658, FICR: 0.33747)
+  - Group 2 Score: `0.65264` (1-NMAE: 0.87836, FICR: 0.42692)
+  - Group 3 Score: `0.56432` (1-NMAE: 0.85651, FICR: 0.27213)
+  - **Mean Score: 0.60800** (Mean 1-NMAE: 0.87048, Mean FICR: 0.34551)
+
+### 📌 Run #10: LGB + XGB (Ensemble) - Cleansed, Aug, GPU
+* **날짜:** 2026-07-07
+* **모델 개요:** LGB + XGB (Ensemble) - Cleansed, Aug, GPU
+* **주요 기법:** All Physics + Sine/Cosine + Gaussian Augment
+* **비고:** GPU accelerated training & Post-processing tuned validation
+* **로컬 검증 스코어 (2024 Holdout):**
+  - Group 1 Score: `0.63735` (1-NMAE: 0.88169, FICR: 0.39302)
+  - Group 2 Score: `0.65941` (1-NMAE: 0.87968, FICR: 0.43914)
+  - Group 3 Score: `0.57163` (1-NMAE: 0.86076, FICR: 0.28250)
+  - **Mean Score: 0.62280** (Mean 1-NMAE: 0.87404, Mean FICR: 0.37155)

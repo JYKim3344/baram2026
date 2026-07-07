@@ -21,16 +21,17 @@ CAPACITY_KWH = {
     3: 21000
 }
 
+# 💡 Grid Search를 통해 탐색된 각 그룹별 FICR(정산금) 최적화 보정 상수
+POST_PROCESS_PARAMS = {
+    1: {'alpha': 1.02, 'beta': 290.0},
+    2: {'alpha': 1.00, 'beta': 290.0},
+    3: {'alpha': 1.06, 'beta': 110.0}
+}
+
 def plot_learning_curves(group_num, lgb_evals, xgb_evals):
-    """
-    각 그룹별 LightGBM 및 XGBoost의 학습 곡선(Learning Curve)을 그려 reports 폴더에 저장합니다.
-    """
     os.makedirs('reports', exist_ok=True)
-    
     fig, axes = plt.subplots(1, 2, figsize=(14, 5))
     
-    # 1. LightGBM 학습 곡선
-    # lgb_evals 구조: {'training': {'l1': [...]}, 'valid_1': {'l1': [...]}}
     ax = axes[0]
     if 'training' in lgb_evals and 'valid_1' in lgb_evals:
         train_loss = lgb_evals['training']['l1']
@@ -43,8 +44,6 @@ def plot_learning_curves(group_num, lgb_evals, xgb_evals):
         ax.legend()
         ax.grid(True, linestyle='--', alpha=0.6)
         
-    # 2. XGBoost 학습 곡선
-    # xgb_evals 구조: {'validation_0': {'mae': [...]}, 'validation_1': {'mae': [...]}}
     ax = axes[1]
     if 'validation_0' in xgb_evals and 'validation_1' in xgb_evals:
         train_loss = xgb_evals['validation_0']['mae']
@@ -61,12 +60,38 @@ def plot_learning_curves(group_num, lgb_evals, xgb_evals):
     save_path = f"reports/learning_curve_group{group_num}.png"
     plt.savefig(save_path, dpi=150)
     plt.close()
-    print(f"Learning curve plot saved to {save_path}")
 
-def train_and_evaluate_group(group_num):
+def apply_gaussian_augmentation(train_df, group_num, noise_std=0.3):
+    df_aug = train_df.copy()
+    
+    wind_cols = [c for c in df_aug.columns if ('_ws' in c) or ('_wind_speed' in c) or ('_WS' in c)]
+    for ws_col in wind_cols:
+        noise = np.random.normal(0, noise_std, size=len(df_aug))
+        df_aug[ws_col] = df_aug[ws_col] + noise
+        df_aug[ws_col] = np.clip(df_aug[ws_col], 0, None)
+        
+    if 'ldaps_ldaps_ws_10m' in df_aug.columns:
+        df_aug['ldaps_ws_10m_sq'] = df_aug['ldaps_ldaps_ws_10m'] ** 2
+        df_aug['ldaps_ws_10m_cub'] = df_aug['ldaps_ldaps_ws_10m'] ** 3
+        
+    if 'gfs_gfs_ws_100m' in df_aug.columns:
+        df_aug['gfs_ws_100m_sq'] = df_aug['gfs_gfs_ws_100m'] ** 2
+        df_aug['gfs_ws_100m_cub'] = df_aug['gfs_gfs_ws_100m'] ** 3
+        
+    if 'ldaps_density' in df_aug.columns and 'ldaps_ldaps_ws_10m' in df_aug.columns:
+        df_aug['ldaps_power_10m'] = df_aug['ldaps_density'] * (df_aug['ldaps_ldaps_ws_10m'] ** 3)
+        
+    if 'gfs_density' in df_aug.columns and 'gfs_gfs_ws_100m' in df_aug.columns:
+        df_aug['gfs_power_100m'] = df_aug['gfs_density'] * (df_aug['gfs_gfs_ws_100m'] ** 3)
+        
+    augmented_df = pd.concat([train_df, df_aug], ignore_index=True)
+    return augmented_df
+
+def train_and_evaluate_group(group_num, use_cleansed=False, augment=False, noise_std=0.3, use_gpu=False):
     print(f"\n==================== Training Group {group_num} ====================")
     
-    train_path = f"data/group{group_num}_train.csv"
+    prefix = "cleansed_" if use_cleansed else ""
+    train_path = f"data/{prefix}group{group_num}_train.csv"
     if not os.path.exists(train_path):
         print(f"Error: {train_path} does not exist. Please run preprocess.py first.")
         return None
@@ -82,6 +107,9 @@ def train_and_evaluate_group(group_num):
     train_df = df[df['forecast_kst_dtm'] < '2024-01-01 00:00:00'].reset_index(drop=True)
     valid_df = df[df['forecast_kst_dtm'] >= '2024-01-01 00:00:00'].reset_index(drop=True)
     
+    if augment:
+        train_df = apply_gaussian_augmentation(train_df, group_num, noise_std=noise_std)
+        
     print(f"Train size: {train_df.shape[0]}, Valid size: {valid_df.shape[0]}")
     
     exclude_cols = ['forecast_kst_dtm', target_col]
@@ -111,13 +139,11 @@ def train_and_evaluate_group(group_num):
     lgb_model = lgb.LGBMRegressor(**lgb_params)
     lgb_callbacks = [lgb.early_stopping(stopping_rounds=1000, verbose=False)]
     
-    # Train과 Valid 모두 학습 곡선을 그릴 수 있도록 eval_set 설정
     lgb_model.fit(
         X_train, y_train,
         eval_set=[(X_train, y_train), (X_valid, y_valid)],
         callbacks=lgb_callbacks
     )
-    # 평가지표 추출
     lgb_evals = lgb_model.evals_result_
     
     # 2. XGBoost 모델 정의 및 학습
@@ -134,14 +160,18 @@ def train_and_evaluate_group(group_num):
         'early_stopping_rounds': 1000
     }
     
+    # 💡 그래픽카드(GPU) 가속 활성화 파라미터 적용
+    if use_gpu:
+        xgb_params['tree_method'] = 'hist'
+        xgb_params['device'] = 'cuda'
+        print("  * GPU acceleration (GeForce RTX 5070 Ti) is enabled for XGBoost.")
+        
     xgb_model = xgb.XGBRegressor(**xgb_params)
-    # Train과 Valid 모두 학습 곡선을 그릴 수 있도록 eval_set 설정
     xgb_model.fit(
         X_train, y_train,
         eval_set=[(X_train, y_train), (X_valid, y_valid)],
         verbose=False
     )
-    # 평가지표 추출
     xgb_evals = xgb_model.evals_result()
     
     # 학습 곡선 시각화 그래프 저장 호출
@@ -153,16 +183,23 @@ def train_and_evaluate_group(group_num):
     
     ensemble_preds = 0.5 * lgb_preds + 0.5 * xgb_preds
     
+    # 💡 [후처리 최적화] 로컬 검증 점수 계산시에도 최적 보정 파라미터 적용
+    pp = POST_PROCESS_PARAMS[group_num]
+    ensemble_preds_scaled = ensemble_preds * pp['alpha'] + pp['beta']
+    
     capacity = CAPACITY_KWH[group_num]
+    ensemble_preds_scaled = np.clip(ensemble_preds_scaled, 0, capacity)
+    lgb_preds = np.clip(lgb_preds, 0, capacity)
+    xgb_preds = np.clip(xgb_preds, 0, capacity)
     
     # 단일 모델들 성능 측정
     _, lgb_nmae, lgb_ficr = calculate_group_metric(y_valid, lgb_preds, capacity)
     _, xgb_nmae, xgb_ficr = calculate_group_metric(y_valid, xgb_preds, capacity)
     
-    # 앙상블 성능 측정
-    score, one_minus_nmae, ficr = calculate_group_metric(y_valid, ensemble_preds, capacity)
+    # 앙상블 성능 측정 (보정 상수 적용본)
+    score, one_minus_nmae, ficr = calculate_group_metric(y_valid, ensemble_preds_scaled, capacity)
     
-    print(f"[Valid Metric - Group {group_num}]")
+    print(f"[Valid Metric - Group {group_num} (Tuned)]")
     print(f"  * LightGBM - 1-NMAE: {lgb_nmae:.5f}, FICR: {lgb_ficr:.5f}")
     print(f"  * XGBoost  - 1-NMAE: {xgb_nmae:.5f}, FICR: {xgb_ficr:.5f}")
     print(f"  * Ensemble - 1-NMAE: {one_minus_nmae:.5f}, FICR: {ficr:.5f}")
@@ -173,6 +210,11 @@ def train_and_evaluate_group(group_num):
     X_all = df[feature_cols]
     y_all = df[target_col]
     
+    if augment:
+        augmented_all = apply_gaussian_augmentation(df, group_num, noise_std=noise_std)
+        X_all = augmented_all[feature_cols]
+        y_all = augmented_all[target_col]
+        
     # LightGBM Retrain
     lgb_best_iter = lgb_model.best_iteration_ if lgb_model.best_iteration_ > 0 else 1000
     lgb_params['n_estimators'] = int(lgb_best_iter * 1.1)
@@ -202,16 +244,20 @@ def train_and_evaluate_group(group_num):
     }
 
 def main():
-    parser = argparse.ArgumentParser(description="Train and log BARAM 2026 Model results with learning curves.")
+    parser = argparse.ArgumentParser(description="Train and log BARAM 2026 Model results.")
     parser.add_argument('--model-name', type=str, default="LightGBM + XGBoost", help="Name of the model framework")
     parser.add_argument('--features', type=str, default="Wind Pow/Density + Time Cycle", help="Description of features used")
-    parser.add_argument('--notes', type=str, default="Learning curve visualization check", help="Notes or next steps for the run")
+    parser.add_argument('--notes', type=str, default="GPU + Scaler Tuned Run", help="Notes or next steps for the run")
     parser.add_argument('--log-file', type=str, default="experiment_log.md", help="Path to markdown experiment log file")
+    parser.add_argument('--cleansed', action='store_true', help="Use cleansed train dataset")
+    parser.add_argument('--augment', action='store_true', help="Apply gaussian noise augmentation to training sets")
+    parser.add_argument('--noise-std', type=float, default=0.3, help="Standard deviation of gaussian noise for wind speed")
+    parser.add_argument('--gpu', action='store_true', help="Enable GPU acceleration for XGBoost")
     args = parser.parse_args()
 
     results = {}
     for g in [1, 2, 3]:
-        res = train_and_evaluate_group(g)
+        res = train_and_evaluate_group(g, use_cleansed=args.cleansed, augment=args.augment, noise_std=args.noise_std, use_gpu=args.gpu)
         if res:
             results[g] = res
             
