@@ -1,0 +1,100 @@
+# BARAM 2026 풍력발전량 예측 - 모델 실험 및 성능 기록지 (Experiment Log)
+
+이 문서는 모델 수정 및 기법 추가에 따른 로컬 검증(Validation) 결과를 기록하고 성능 향상을 비교 트래킹하기 위한 로그 파일입니다.
+
+---
+
+## 📊 실험 결과 요약 표 (Experiment Summary)
+
+| Run ID | Date | Model / Architecture | Key Features / Techniques | Mean 1-NMAE | Mean FICR | Total Score | Notes / Next Action |
+| :---: | :---: | :--- | :--- | :---: | :---: | :---: | :--- |
+| **#1** | 2026-07-07 | LightGBM (Single) | IDW 격자 거리 가중치 매칭, U/V 바람 벡터 변환, 시간 주기성 피처(sin/cos) | 0.86782 | 0.34037 | 0.60410 | Baseline 모델 구축 완료. L1 Loss 최적화 적용. |
+| **#2** | 2026-07-07 | LightGBM + XGBoost (Ensemble) | #1 피처 + 풍속 제곱/세제곱, 대기 밀도 Proxy, 물리 기반 풍력 파워 Proxy, 0~설비용량 상하한선 클리핑 후처리 | **0.86805** | 0.34016 | **0.60410** | 물리 피처 추가와 앙상블로 오차율(NMAE) 소폭 개선 및 안정화 확보. |
+| **#3** | | | | | | | *(다음 실험 예정)* |
+| **#4** | 2026-07-07 | LGB + XGB (Ensemble) | All Physics features + Sine/Cosine | 0.86805 | 0.34016 | 0.60410 | Auto-logging validation run |
+| **#5** | 2026-07-07 | LGB + XGB (Ensemble) | All Physics features + Sine/Cosine | 0.86805 | 0.34016 | 0.60410 | Learning curve plots generated |
+| **#6** | 2026-07-07 | LGB + XGB (Ensemble) | All Physics + Sine/Cosine | 0.86805 | 0.34016 | 0.60410 | Early stopping rounds increased to 1000 |
+| **#7** | 2026-07-07 | LGB + XGB (Ensemble) | All Physics + Sine/Cosine | 0.86864 | 0.34226 | 0.60545 | n_estimators=5000, lr=0.01 tuning |
+
+---
+
+## 🔍 실험 상세 기록 (Run Details)
+
+### 📌 Run #1: Baseline LightGBM
+* **날짜:** 2026-07-07
+* **모델 개요:** LightGBM Regressor (L1 Loss / MAE 최적화)
+* **주요 기법:**
+  * 각 KPX 그룹별 터빈 중심점 좌표를 기반으로 LDAPS 16개 격자와 GFS 9개 격자의 기상 데이터를 **역거리 가중 평균(IDW)**하여 그룹별 기상 시계열로 변환.
+  * 풍속 U/V 벡터로부터 풍속 크기($\sqrt{u^2+v^2}$) 및 풍향($\text{atan2}(u, v)$) 파생변수 생성.
+  * Hour, Month, Day of Year에 대해 Sine/Cosine 주기성 인코딩 적용.
+* **로컬 검증 스코어 (2024 Holdout):**
+  * Group 1 Score: `0.60431` (1-NMAE: 0.87468, FICR: 0.33393)
+  * Group 2 Score: `0.64940` (1-NMAE: 0.87488, FICR: 0.42393)
+  * Group 3 Score: `0.55859` (1-NMAE: 0.85392, FICR: 0.26326)
+  * **Mean Score: 0.60410** (Mean 1-NMAE: 0.86782, Mean FICR: 0.34037)
+
+### 📌 Run #2: GBDTs 앙상블 및 물리 기반 피처 고도화
+* **날짜:** 2026-07-07
+* **모델 개요:** LightGBM + XGBoost Soft 앙상블 (예측 평균값 산출)
+* **주요 기법:**
+  * **바람 고차 항 변수:** 발전기의 풍속-출력 발전 특성 곡선을 반영하기 위해 대표 풍속의 제곱($v^2$) 및 세제곱($v^3$) 피처 추가.
+  * **대기 밀도 Proxy 변수:** 기압과 절대온도의 비율($P/T$)을 활용한 대기 밀도 지표 유도.
+  * **풍력 에너지 Proxy 변수:** 대기 밀도와 풍속 세제곱을 곱한 물리 기반 파워 에너지 지표($Density \times v^3$) 유도.
+  * **앙상블 기법:** LightGBM(L1 Loss)과 XGBoost(L1 Loss) 모델을 결합하여 과적합 제어 및 복원력 향상.
+  * **사후 처리 (Post-processing):** 발전량이 음수로 떨어지거나 개별 그룹의 총 설비용량(Capacity) 한계를 넘지 않도록 예측값 범위를 `0 ~ Capacity`로 강제 클리핑.
+* **로컬 검증 스코어 (2024 Holdout):**
+  * Group 1 Score: `0.60642` (1-NMAE: 0.87629, FICR: 0.33656) -> **상승**
+  * Group 2 Score: `0.65007` (1-NMAE: 0.87600, FICR: 0.42415) -> **상승**
+  * Group 3 Score: `0.55582` (1-NMAE: 0.85186, FICR: 0.25977)
+  * **Mean Score: 0.60410** (Mean 1-NMAE: 0.86805, Mean FICR: 0.34016)
+
+---
+
+## 💡 향후 개선 아이디어 (Future Ideas)
+1. **CatBoost 추가 앙상블:** 부스팅 트리 3종 앙상블을 통한 일반화 성능 보강.
+2. **시계열 지연(Lag) 정보 피처:** 예측 시점 기준으로 확정된 최근 과거 발전량을 피처로 결합(Leakage 주의하며 추가 검증).
+3. **FICR 맞춤형 의사결정 경계 튜닝:** 예측 에러율이 6% 및 8% 경계에 모여있을 때, 이를 6% 미만으로 강제 편향(bias)시켜 정산금 획득률을 극대화하는 후처리 임계치(Threshold) 실험.
+
+### 📌 Run #4: LGB + XGB (Ensemble)
+* **날짜:** 2026-07-07
+* **모델 개요:** LGB + XGB (Ensemble)
+* **주요 기법:** All Physics features + Sine/Cosine
+* **비고:** Auto-logging validation run
+* **로컬 검증 스코어 (2024 Holdout):**
+  - Group 1 Score: `0.60642` (1-NMAE: 0.87629, FICR: 0.33656)
+  - Group 2 Score: `0.65007` (1-NMAE: 0.87600, FICR: 0.42415)
+  - Group 3 Score: `0.55582` (1-NMAE: 0.85186, FICR: 0.25977)
+  - **Mean Score: 0.60410** (Mean 1-NMAE: 0.86805, Mean FICR: 0.34016)
+
+### 📌 Run #5: LGB + XGB (Ensemble)
+* **날짜:** 2026-07-07
+* **모델 개요:** LGB + XGB (Ensemble)
+* **주요 기법:** All Physics features + Sine/Cosine
+* **비고:** Learning curve plots generated
+* **로컬 검증 스코어 (2024 Holdout):**
+  - Group 1 Score: `0.60642` (1-NMAE: 0.87629, FICR: 0.33656)
+  - Group 2 Score: `0.65007` (1-NMAE: 0.87600, FICR: 0.42415)
+  - Group 3 Score: `0.55582` (1-NMAE: 0.85186, FICR: 0.25977)
+  - **Mean Score: 0.60410** (Mean 1-NMAE: 0.86805, Mean FICR: 0.34016)
+
+### 📌 Run #6: LGB + XGB (Ensemble)
+* **날짜:** 2026-07-07
+* **모델 개요:** LGB + XGB (Ensemble)
+* **주요 기법:** All Physics + Sine/Cosine
+* **비고:** Early stopping rounds increased to 1000
+* **로컬 검증 스코어 (2024 Holdout):**
+  - Group 1 Score: `0.60642` (1-NMAE: 0.87629, FICR: 0.33656)
+  - Group 2 Score: `0.65007` (1-NMAE: 0.87600, FICR: 0.42415)
+  - Group 3 Score: `0.55582` (1-NMAE: 0.85186, FICR: 0.25977)
+  - **Mean Score: 0.60410** (Mean 1-NMAE: 0.86805, Mean FICR: 0.34016)
+
+### 📌 Run #7: LGB + XGB (Ensemble)
+* **날짜:** 2026-07-07
+* **모델 개요:** LGB + XGB (Ensemble)
+* **주요 기법:** All Physics + Sine/Cosine
+* **비고:** n_estimators=5000, lr=0.01 tuning
+* **로컬 검증 스코어 (2024 Holdout):**
+  - Group 1 Score: `0.60880` (1-NMAE: 0.87664, FICR: 0.34096)
+  - Group 2 Score: `0.65037` (1-NMAE: 0.87613, FICR: 0.42460)
+  - Group 3 Score: `0.55719` (1-NMAE: 0.85314, FICR: 0.26123)
+  - **Mean Score: 0.60545** (Mean 1-NMAE: 0.86864, Mean FICR: 0.34226)

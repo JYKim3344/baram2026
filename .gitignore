@@ -1,0 +1,21 @@
+# Data directories (Large raw and processed files)
+open/
+data/
+models/
+reports/
+
+# Python caching
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Jupyter Notebook checkpoints
+.ipynb_checkpoints/
+
+# IDE files
+.vscode/
+.idea/
+
+# Large Outputs and Documents
+submission.csv
+*.pdf
