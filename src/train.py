@@ -4,10 +4,10 @@ import pandas as pd
 import numpy as np
 import lightgbm as lgb
 import xgboost as xgb
+from catboost import CatBoostRegressor
 import pickle
 import argparse
 
-# 윈도우 환경 및 백그라운드 저장을 위해 Agg 백엔드 사용
 import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
@@ -21,7 +21,7 @@ CAPACITY_KWH = {
     3: 21000
 }
 
-# 💡 Grid Search를 통해 탐색된 각 그룹별 FICR(정산금) 최적화 보정 상수
+# Grid Search를 통해 탐색된 각 그룹별 FICR(정산금) 최적화 보정 상수
 POST_PROCESS_PARAMS = {
     1: {'alpha': 1.03, 'beta': 300.0},
     2: {'alpha': 1.00, 'beta': 300.0},
@@ -160,11 +160,10 @@ def train_and_evaluate_group(group_num, use_cleansed=False, augment=False, noise
         'early_stopping_rounds': 1000
     }
     
-    # 💡 그래픽카드(GPU) 가속 활성화 파라미터 적용
     if use_gpu:
         xgb_params['tree_method'] = 'hist'
         xgb_params['device'] = 'cuda'
-        print("  * GPU acceleration (GeForce RTX 5070 Ti) is enabled for XGBoost.")
+        print("  * GPU acceleration is enabled for XGBoost.")
         
     xgb_model = xgb.XGBRegressor(**xgb_params)
     xgb_model.fit(
@@ -174,16 +173,41 @@ def train_and_evaluate_group(group_num, use_cleansed=False, augment=False, noise
     )
     xgb_evals = xgb_model.evals_result()
     
-    # 학습 곡선 시각화 그래프 저장 호출
+    # 💡 3. CatBoost 모델 정의 및 학습
+    cb_params = {
+        'loss_function': 'MAE',
+        'eval_metric': 'MAE',
+        'learning_rate': 0.01,
+        'depth': 6,
+        'random_seed': 42,
+        'n_estimators': 5000,
+        'early_stopping_rounds': 1000,
+        'verbose': False
+    }
+    
+    # ⚠️ 중요: CatBoost GPU MAE 최적화에는 심각한 수렴 오류(Convergence Issue)가 있습니다.
+    # 따라서 속도가 빠르고 수렴도가 보장되는 CPU 학습으로 무조건 고정합니다.
+    print("  * CatBoost is forced to train on CPU to ensure proper MAE convergence.")
+        
+    cb_model = CatBoostRegressor(**cb_params)
+    cb_model.fit(
+        X_train, y_train,
+        eval_set=(X_valid, y_valid),
+        use_best_model=True
+    )
+    
+    # 학습 곡선 시각화 그래프 저장 호출 (LGBM, XGBoost만)
     plot_learning_curves(group_num, lgb_evals, xgb_evals)
     
-    # 3. 검증 세트 예측 및 앙상블 평가 (단순 평균)
+    # 4. 검증 세트 예측 및 3-way 앙상블 평가 (단순 평균)
     lgb_preds = np.clip(lgb_model.predict(X_valid), 0, None)
     xgb_preds = np.clip(xgb_model.predict(X_valid), 0, None)
+    cb_preds = np.clip(cb_model.predict(X_valid), 0, None)
     
-    ensemble_preds = 0.5 * lgb_preds + 0.5 * xgb_preds
+    # LGBM + XGB + CatBoost 3개 앙상블
+    ensemble_preds = (lgb_preds + xgb_preds + cb_preds) / 3.0
     
-    # 💡 [후처리 최적화] 로컬 검증 점수 계산시에도 최적 보정 파라미터 적용
+    # 후처리 최적화 보정 파라미터 적용
     pp = POST_PROCESS_PARAMS[group_num]
     ensemble_preds_scaled = ensemble_preds * pp['alpha'] + pp['beta']
     
@@ -191,21 +215,24 @@ def train_and_evaluate_group(group_num, use_cleansed=False, augment=False, noise
     ensemble_preds_scaled = np.clip(ensemble_preds_scaled, 0, capacity)
     lgb_preds = np.clip(lgb_preds, 0, capacity)
     xgb_preds = np.clip(xgb_preds, 0, capacity)
+    cb_preds = np.clip(cb_preds, 0, capacity)
     
-    # 단일 모델들 성능 측정
+    # 각 단일 모델들 성능 측정
     _, lgb_nmae, lgb_ficr = calculate_group_metric(y_valid, lgb_preds, capacity)
     _, xgb_nmae, xgb_ficr = calculate_group_metric(y_valid, xgb_preds, capacity)
+    _, cb_nmae, cb_ficr = calculate_group_metric(y_valid, cb_preds, capacity)
     
-    # 앙상블 성능 측정 (보정 상수 적용본)
+    # 3-way 앙상블 성능 측정
     score, one_minus_nmae, ficr = calculate_group_metric(y_valid, ensemble_preds_scaled, capacity)
     
-    print(f"[Valid Metric - Group {group_num} (Tuned)]")
+    print(f"[Valid Metric - Group {group_num} (3-way Tuned)]")
     print(f"  * LightGBM - 1-NMAE: {lgb_nmae:.5f}, FICR: {lgb_ficr:.5f}")
     print(f"  * XGBoost  - 1-NMAE: {xgb_nmae:.5f}, FICR: {xgb_ficr:.5f}")
+    print(f"  * CatBoost - 1-NMAE: {cb_nmae:.5f}, FICR: {cb_ficr:.5f}")
     print(f"  * Ensemble - 1-NMAE: {one_minus_nmae:.5f}, FICR: {ficr:.5f}")
     print(f"  * Total Score: {score:.5f}")
     
-    # 4. 전체 데이터로 최종 Retrain
+    # 5. 전체 데이터로 최종 Retrain
     print(f"Retraining final models on all data (2022~2024)...")
     X_all = df[feature_cols]
     y_all = df[target_col]
@@ -228,12 +255,21 @@ def train_and_evaluate_group(group_num, use_cleansed=False, augment=False, noise
     final_xgb = xgb.XGBRegressor(**xgb_params)
     final_xgb.fit(X_all, y_all)
     
+    # CatBoost Retrain
+    cb_best_iter = cb_model.get_best_iteration() if cb_model.get_best_iteration() > 0 else 1000
+    cb_params.pop('early_stopping_rounds', None)
+    cb_params['n_estimators'] = int(cb_best_iter * 1.1)
+    final_cb = CatBoostRegressor(**cb_params)
+    final_cb.fit(X_all, y_all)
+    
     # 모델 저장
     os.makedirs('models', exist_ok=True)
     with open(f"models/lgb_group{group_num}.pkl", 'wb') as f:
         pickle.dump(final_lgb, f)
     with open(f"models/xgb_group{group_num}.pkl", 'wb') as f:
         pickle.dump(final_xgb, f)
+    with open(f"models/cb_group{group_num}.pkl", 'wb') as f:
+        pickle.dump(final_cb, f)
         
     print(f"Final models saved for Group {group_num}")
     
@@ -245,9 +281,9 @@ def train_and_evaluate_group(group_num, use_cleansed=False, augment=False, noise
 
 def main():
     parser = argparse.ArgumentParser(description="Train and log BARAM 2026 Model results.")
-    parser.add_argument('--model-name', type=str, default="LightGBM + XGBoost", help="Name of the model framework")
-    parser.add_argument('--features', type=str, default="Wind Pow/Density + Time Cycle", help="Description of features used")
-    parser.add_argument('--notes', type=str, default="GPU + Scaler Tuned Run", help="Notes or next steps for the run")
+    parser.add_argument('--model-name', type=str, default="LightGBM + XGBoost + CatBoost", help="Name of the model framework")
+    parser.add_argument('--features', type=str, default="All Physics + Lags + 3-way Ensemble", help="Description of features used")
+    parser.add_argument('--notes', type=str, default="3-way GBDTs Ensemble (XGB: GPU, CB: CPU)", help="Notes or next steps for the run")
     parser.add_argument('--log-file', type=str, default="experiment_log.md", help="Path to markdown experiment log file")
     parser.add_argument('--cleansed', action='store_true', help="Use cleansed train dataset")
     parser.add_argument('--augment', action='store_true', help="Apply gaussian noise augmentation to training sets")
@@ -265,7 +301,7 @@ def main():
         avg_score = np.mean([r['score'] for r in results.values()])
         avg_nmae = np.mean([r['one_minus_nmae'] for r in results.values()])
         avg_ficr = np.mean([r['ficr'] for r in results.values()])
-        print("\n==================== Validation Summary (Ensemble) ====================")
+        print("\n==================== Validation Summary (3-way Ensemble) ====================")
         print(f"Mean 1-NMAE: {avg_nmae:.5f}")
         print(f"Mean FICR  : {avg_ficr:.5f}")
         print(f"Mean Score : {avg_score:.5f}")

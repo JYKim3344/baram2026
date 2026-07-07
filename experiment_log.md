@@ -20,6 +20,8 @@
 | **#10** | 2026-07-07 | LGB + XGB (Ensemble) - Cleansed, Aug, GPU | All Physics + Sine/Cosine + Gaussian Augment | 0.87404 | 0.37155 | 0.62280 | GPU accelerated training & Post-processing tuned validation |
 | **#11** | 2026-07-07 | LGB + XGB (Ensemble) - Clean, Aug, GPU + Weather Lags | All Physics + Sine/Cosine + Gaussian Aug + Weather Lags/Roll | 0.87388 | 0.36868 | 0.62128 | Integrated 1-2h lag and 3h rolling mean/std features for weather wind speeds |
 | **#12** | 2026-07-07 | LGB + XGB (Ensemble) - Cleansed, Aug, GPU + Weather Lags (Tuned) | All Physics + Sine/Cosine + Gaussian Aug + Weather Lags/Roll | 0.87478 | 0.37447 | 0.62462 | Integrated weather lags and re-tuned optimal post-processing scales/biases |
+| **#13** | 2026-07-08 | LGB + XGB + CatBoost (3-way) | All Physics + Lags + 3-way Ensemble (GPU) | 0.84652 | 0.20556 | 0.52604 | Added CatBoost to ensemble, GPU accelerated for XGB & CatBoost |
+| **#14** | 2026-07-08 | LGB + XGB + CatBoost (3-way) - CB CPU | All Physics + Lags + 3-way Ensemble (CB: CPU) | 0.87549 | 0.37972 | 0.62760 | CatBoost trained on CPU to resolve MAE convergence bug on GPU |
 
 ---
 
@@ -158,3 +160,25 @@
   - Group 2 Score: `0.65899` (1-NMAE: 0.87935, FICR: 0.43862)
   - Group 3 Score: `0.57524` (1-NMAE: 0.86284, FICR: 0.28763)
   - **Mean Score: 0.62462** (Mean 1-NMAE: 0.87478, Mean FICR: 0.37447)
+
+### 📌 Run #13: LGB + XGB + CatBoost (3-way)
+* **날짜:** 2026-07-08
+* **모델 개요:** LGB + XGB + CatBoost (3-way)
+* **주요 기법:** All Physics + Lags + 3-way Ensemble (GPU)
+* **비고:** Added CatBoost to ensemble, GPU accelerated for XGB & CatBoost
+* **로컬 검증 스코어 (2024 Holdout):**
+  - Group 1 Score: `0.52758` (1-NMAE: 0.85116, FICR: 0.20400)
+  - Group 2 Score: `0.53326` (1-NMAE: 0.85434, FICR: 0.21218)
+  - Group 3 Score: `0.51728` (1-NMAE: 0.83407, FICR: 0.20049)
+  - **Mean Score: 0.52604** (Mean 1-NMAE: 0.84652, Mean FICR: 0.20556)
+
+### 📌 Run #14: LGB + XGB + CatBoost (3-way) - CB CPU
+* **날짜:** 2026-07-08
+* **모델 개요:** LGB + XGB + CatBoost (3-way) - CB CPU
+* **주요 기법:** All Physics + Lags + 3-way Ensemble (CB: CPU)
+* **비고:** CatBoost trained on CPU to resolve MAE convergence bug on GPU
+* **로컬 검증 스코어 (2024 Holdout):**
+  - Group 1 Score: `0.64190` (1-NMAE: 0.88267, FICR: 0.40113)
+  - Group 2 Score: `0.66180` (1-NMAE: 0.87986, FICR: 0.44375)
+  - Group 3 Score: `0.57911` (1-NMAE: 0.86394, FICR: 0.29427)
+  - **Mean Score: 0.62760** (Mean 1-NMAE: 0.87549, Mean FICR: 0.37972)

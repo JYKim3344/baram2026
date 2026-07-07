@@ -19,3 +19,4 @@ __pycache__/
 # Large Outputs and Documents
 submission.csv
 *.pdf
+catboost_info/
