@@ -18,6 +18,8 @@
 | **#8** | 2026-07-07 | LGB + XGB (Ensemble) - Cleansed | All Physics + Sine/Cosine + Cleansed Data | 0.87049 | 0.34503 | 0.60776 | Removed long shutdowns and physical wind-power anomalies |
 | **#9** | 2026-07-07 | LGB + XGB (Ensemble) - Clean & Aug | All Physics + Sine/Cosine + Gaussian Augment | 0.87048 | 0.34551 | 0.60800 | Augmented wind speeds with std=0.3 on cleansed data |
 | **#10** | 2026-07-07 | LGB + XGB (Ensemble) - Cleansed, Aug, GPU | All Physics + Sine/Cosine + Gaussian Augment | 0.87404 | 0.37155 | 0.62280 | GPU accelerated training & Post-processing tuned validation |
+| **#11** | 2026-07-07 | LGB + XGB (Ensemble) - Clean, Aug, GPU + Weather Lags | All Physics + Sine/Cosine + Gaussian Aug + Weather Lags/Roll | 0.87388 | 0.36868 | 0.62128 | Integrated 1-2h lag and 3h rolling mean/std features for weather wind speeds |
+| **#12** | 2026-07-07 | LGB + XGB (Ensemble) - Cleansed, Aug, GPU + Weather Lags (Tuned) | All Physics + Sine/Cosine + Gaussian Aug + Weather Lags/Roll | 0.87478 | 0.37447 | 0.62462 | Integrated weather lags and re-tuned optimal post-processing scales/biases |
 
 ---
 
@@ -134,3 +136,25 @@
   - Group 2 Score: `0.65941` (1-NMAE: 0.87968, FICR: 0.43914)
   - Group 3 Score: `0.57163` (1-NMAE: 0.86076, FICR: 0.28250)
   - **Mean Score: 0.62280** (Mean 1-NMAE: 0.87404, Mean FICR: 0.37155)
+
+### 📌 Run #11: LGB + XGB (Ensemble) - Clean, Aug, GPU + Weather Lags
+* **날짜:** 2026-07-07
+* **모델 개요:** LGB + XGB (Ensemble) - Clean, Aug, GPU + Weather Lags
+* **주요 기법:** All Physics + Sine/Cosine + Gaussian Aug + Weather Lags/Roll
+* **비고:** Integrated 1-2h lag and 3h rolling mean/std features for weather wind speeds
+* **로컬 검증 스코어 (2024 Holdout):**
+  - Group 1 Score: `0.63311` (1-NMAE: 0.88143, FICR: 0.38479)
+  - Group 2 Score: `0.65794` (1-NMAE: 0.87878, FICR: 0.43710)
+  - Group 3 Score: `0.57279` (1-NMAE: 0.86144, FICR: 0.28414)
+  - **Mean Score: 0.62128** (Mean 1-NMAE: 0.87388, Mean FICR: 0.36868)
+
+### 📌 Run #12: LGB + XGB (Ensemble) - Cleansed, Aug, GPU + Weather Lags (Tuned)
+* **날짜:** 2026-07-07
+* **모델 개요:** LGB + XGB (Ensemble) - Cleansed, Aug, GPU + Weather Lags (Tuned)
+* **주요 기법:** All Physics + Sine/Cosine + Gaussian Aug + Weather Lags/Roll
+* **비고:** Integrated weather lags and re-tuned optimal post-processing scales/biases
+* **로컬 검증 스코어 (2024 Holdout):**
+  - Group 1 Score: `0.63964` (1-NMAE: 0.88213, FICR: 0.39715)
+  - Group 2 Score: `0.65899` (1-NMAE: 0.87935, FICR: 0.43862)
+  - Group 3 Score: `0.57524` (1-NMAE: 0.86284, FICR: 0.28763)
+  - **Mean Score: 0.62462** (Mean 1-NMAE: 0.87478, Mean FICR: 0.37447)

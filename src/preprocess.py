@@ -14,19 +14,12 @@ CAPACITY_KWH = {
 }
 
 def clean_outlier_records(df, group_num):
-    """
-    물리학적 법칙에 위배되거나 장기 셧다운이 명백한 발전량 이상치(Outlier)를 제거합니다.
-    """
     initial_len = len(df)
     target_col = f"kpx_group_{group_num}"
     capacity = CAPACITY_KWH[group_num]
     
-    # 0. 타겟 결측치는 기본적으로 제외 (학습 불가하므로)
     df = df.dropna(subset=[target_col]).reset_index(drop=True)
     
-    # [규칙 1] 장기 셧다운 0.000 kWh 연속 구간 제거
-    # 24시간 이상 연속으로 발전량이 정확히 0.000인 시간대를 추적
-    # 2024-02-22 ~ 02-29, 2024-01-18 ~ 01-23, 2023-02-13 ~ 02-16 등 장기 셧다운을 kst_dtm 필터링으로 제거
     shutdown_periods = [
         ('2024-02-22 00:00:00', '2024-02-29 02:00:00'),
         ('2024-01-18 12:00:00', '2024-01-23 18:00:00'),
@@ -39,23 +32,17 @@ def clean_outlier_records(df, group_num):
         mask = (times >= pd.to_datetime(start_t)) & (times <= pd.to_datetime(end_t))
         shutdown_mask = shutdown_mask | mask
         
-    # [규칙 2] 물리학적 이상치 제거: 예보 풍속은 높은데(>= 7.5m/s) 발전량은 5% 미만인 상태 (터빈 셧다운/송전 차단 의심)
     ldaps_ws = df['ldaps_ldaps_ws_10m']
-    gfs_ws = df['gfs_gfs_ws_10m']
+    gfs_ws = df['gfs_gfs_ws_100m']
     actual = df[target_col]
     
-    # LDAPS나 GFS 풍속 중 하나라도 7.5 이상인데 실제 발전량이 설비용량의 5% 미만인 경우
     physical_anomaly_mask = ((ldaps_ws >= 7.5) | (gfs_ws >= 7.5)) & (actual < (capacity * 0.05))
-    
-    # 제거 대상 마스크 합산
     drop_mask = shutdown_mask | physical_anomaly_mask
     
     cleaned_df = df[~drop_mask].reset_index(drop=True)
     
     removed_count = initial_len - len(cleaned_df)
     print(f"  * Outliers cleaned for Group {group_num}: Removed {removed_count} rows ({(removed_count/initial_len)*100:.2f}%)")
-    print(f"    - Shutdown periods removed: {shutdown_mask.sum()} rows")
-    print(f"    - Physical anomalies (High Wind & Zero Power) removed: {physical_anomaly_mask.sum()} rows")
     
     return cleaned_df
 
@@ -169,6 +156,34 @@ def main():
         train_features = pd.merge(g_ldaps_train, g_gfs_train, on='forecast_kst_dtm', how='inner')
         test_features = pd.merge(g_ldaps_test, g_gfs_test, on='forecast_kst_dtm', how='inner')
         
+        # 💡 [시계열 지연 및 롤링 피처 추가]
+        def add_time_series_features(df):
+            # 시간순 정렬
+            df = df.sort_values('forecast_kst_dtm').reset_index(drop=True)
+            
+            # LDAPS 10m 풍속 지연 및 이동평균
+            df['ldaps_ws_10m_lag1'] = df['ldaps_ldaps_ws_10m'].shift(1)
+            df['ldaps_ws_10m_lag2'] = df['ldaps_ldaps_ws_10m'].shift(2)
+            df['ldaps_ws_10m_roll_mean3'] = df['ldaps_ldaps_ws_10m'].rolling(window=3, min_periods=1).mean()
+            df['ldaps_ws_10m_roll_std3'] = df['ldaps_ldaps_ws_10m'].rolling(window=3, min_periods=1).std().fillna(0.0)
+            
+            # GFS 100m 풍속 지연 및 이동평균
+            df['gfs_ws_100m_lag1'] = df['gfs_gfs_ws_100m'].shift(1)
+            df['gfs_ws_100m_lag2'] = df['gfs_gfs_ws_100m'].shift(2)
+            df['gfs_ws_100m_roll_mean3'] = df['gfs_gfs_ws_100m'].rolling(window=3, min_periods=1).mean()
+            df['gfs_ws_100m_roll_std3'] = df['gfs_gfs_ws_100m'].rolling(window=3, min_periods=1).std().fillna(0.0)
+            
+            # 첫머리 결측치 채우기 (Back-fill)
+            df['ldaps_ws_10m_lag1'] = df['ldaps_ws_10m_lag1'].bfill()
+            df['ldaps_ws_10m_lag2'] = df['ldaps_ws_10m_lag2'].bfill()
+            df['gfs_ws_100m_lag1'] = df['gfs_ws_100m_lag1'].bfill()
+            df['gfs_ws_100m_lag2'] = df['gfs_ws_100m_lag2'].bfill()
+            
+            return df
+            
+        train_features = add_time_series_features(train_features)
+        test_features = add_time_series_features(test_features)
+        
         def add_advanced_features(df):
             df['ldaps_ws_10m_sq'] = df['ldaps_ldaps_ws_10m'] ** 2
             df['ldaps_ws_10m_cub'] = df['ldaps_ldaps_ws_10m'] ** 3
@@ -209,7 +224,6 @@ def main():
         
         train_merged = pd.merge(train_features, g_labels, on='forecast_kst_dtm', how='inner')
         
-        # 💡 이상치 정제 적용 유무에 따라 저장 파일명 결정
         if args.clean_outliers:
             train_merged = clean_outlier_records(train_merged, g)
             train_file_path = f"data/cleansed_group{g}_train.csv"

@@ -23,9 +23,9 @@ CAPACITY_KWH = {
 
 # 💡 Grid Search를 통해 탐색된 각 그룹별 FICR(정산금) 최적화 보정 상수
 POST_PROCESS_PARAMS = {
-    1: {'alpha': 1.02, 'beta': 290.0},
-    2: {'alpha': 1.00, 'beta': 290.0},
-    3: {'alpha': 1.06, 'beta': 110.0}
+    1: {'alpha': 1.03, 'beta': 300.0},
+    2: {'alpha': 1.00, 'beta': 300.0},
+    3: {'alpha': 1.05, 'beta': 260.0}
 }
 
 def plot_learning_curves(group_num, lgb_evals, xgb_evals):
