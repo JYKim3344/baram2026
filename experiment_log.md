@@ -22,6 +22,9 @@
 | **#12** | 2026-07-07 | LGB + XGB (Ensemble) - Cleansed, Aug, GPU + Weather Lags (Tuned) | All Physics + Sine/Cosine + Gaussian Aug + Weather Lags/Roll | 0.87478 | 0.37447 | 0.62462 | Integrated weather lags and re-tuned optimal post-processing scales/biases |
 | **#13** | 2026-07-08 | LGB + XGB + CatBoost (3-way) | All Physics + Lags + 3-way Ensemble (GPU) | 0.84652 | 0.20556 | 0.52604 | Added CatBoost to ensemble, GPU accelerated for XGB & CatBoost |
 | **#14** | 2026-07-08 | LGB + XGB + CatBoost (3-way) - CB CPU | All Physics + Lags + 3-way Ensemble (CB: CPU) | 0.87549 | 0.37972 | 0.62760 | CatBoost trained on CPU to resolve MAE convergence bug on GPU |
+| **#15** | 2026-07-08 | LGB + XGB + CatBoost (3-way) - Optuna Tuned | All Physics + Lags + 3-way Optuna Tuned | 0.87610 | 0.38246 | 0.62928 | Loaded Optuna best hyperparameters, GPU accelerated for XGBoost |
+| **#16** | 2026-07-08 | LGB + XGB + CatBoost (3-way) - GPU All | All Physics + Lags + 3-way GPU Tuned | 0.87576 | 0.36886 | 0.62231 | Fully GPU accelerated ensemble (XGB & CatBoost) |
+| **#17** | 2026-07-08 | LGB + XGB + CatBoost (5-Fold OOF) | All Physics + Lags + 5-Fold OOF | 0.85883 | 0.21658 | 0.53771 | Loss: MAE, CV: 5-Folds, TPE optimized hyperparameters with 5-Fold CV |
 
 ---
 
@@ -182,3 +185,36 @@
   - Group 2 Score: `0.66180` (1-NMAE: 0.87986, FICR: 0.44375)
   - Group 3 Score: `0.57911` (1-NMAE: 0.86394, FICR: 0.29427)
   - **Mean Score: 0.62760** (Mean 1-NMAE: 0.87549, Mean FICR: 0.37972)
+
+### 📌 Run #15: LGB + XGB + CatBoost (3-way) - Optuna Tuned
+* **날짜:** 2026-07-08
+* **모델 개요:** LGB + XGB + CatBoost (3-way) - Optuna Tuned
+* **주요 기법:** All Physics + Lags + 3-way Optuna Tuned
+* **비고:** Loaded Optuna best hyperparameters, GPU accelerated for XGBoost
+* **로컬 검증 스코어 (2024 Holdout):**
+  - Group 1 Score: `0.64190` (1-NMAE: 0.88321, FICR: 0.40059)
+  - Group 2 Score: `0.66187` (1-NMAE: 0.88045, FICR: 0.44328)
+  - Group 3 Score: `0.58407` (1-NMAE: 0.86463, FICR: 0.30351)
+  - **Mean Score: 0.62928** (Mean 1-NMAE: 0.87610, Mean FICR: 0.38246)
+
+### 📌 Run #16: LGB + XGB + CatBoost (3-way) - GPU All
+* **날짜:** 2026-07-08
+* **모델 개요:** LGB + XGB + CatBoost (3-way) - GPU All
+* **주요 기법:** All Physics + Lags + 3-way GPU Tuned
+* **비고:** Fully GPU accelerated ensemble (XGB & CatBoost)
+* **로컬 검증 스코어 (2024 Holdout):**
+  - Group 1 Score: `0.62711` (1-NMAE: 0.88147, FICR: 0.37275)
+  - Group 2 Score: `0.65783` (1-NMAE: 0.88106, FICR: 0.43459)
+  - Group 3 Score: `0.58198` (1-NMAE: 0.86474, FICR: 0.29922)
+  - **Mean Score: 0.62231** (Mean 1-NMAE: 0.87576, Mean FICR: 0.36886)
+
+### 📌 Run #17: LGB + XGB + CatBoost (5-Fold OOF)
+* **날짜:** 2026-07-08
+* **모델 개요:** LGB + XGB + CatBoost (5-Fold OOF)
+* **주요 기법:** All Physics + Lags + 5-Fold OOF + Post-processing Scaling
+* **비고:** Loss: MAE, CV: 5-Folds, TPE optimized. Optimal post-processing constants applied (G1: a=1.36/b=30, G2: a=1.36/b=0, G3: a=1.475/b=20).
+* **로컬 검증 스코어 (5-Fold OOF Best):**
+  - Group 1 Score: `0.71893` (1-NMAE: 0.90235, FICR: 0.53552)
+  - Group 2 Score: `0.71967` (1-NMAE: 0.89839, FICR: 0.54095)
+  - Group 3 Score: `0.64599` (1-NMAE: 0.87473, FICR: 0.41726)
+  - **Mean Score: 0.69487** (Mean 1-NMAE: 0.88235, Mean FICR: 0.49791)

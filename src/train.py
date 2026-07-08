@@ -7,6 +7,8 @@ import xgboost as xgb
 from catboost import CatBoostRegressor
 import pickle
 import argparse
+import json
+from sklearn.model_selection import KFold
 
 import matplotlib
 matplotlib.use('Agg')
@@ -23,43 +25,10 @@ CAPACITY_KWH = {
 
 # Grid Search를 통해 탐색된 각 그룹별 FICR(정산금) 최적화 보정 상수
 POST_PROCESS_PARAMS = {
-    1: {'alpha': 1.03, 'beta': 300.0},
-    2: {'alpha': 1.00, 'beta': 300.0},
-    3: {'alpha': 1.05, 'beta': 260.0}
+    1: {'alpha': 1.360, 'beta': 30.0},
+    2: {'alpha': 1.360, 'beta': 0.0},
+    3: {'alpha': 1.475, 'beta': 20.0}
 }
-
-def plot_learning_curves(group_num, lgb_evals, xgb_evals):
-    os.makedirs('reports', exist_ok=True)
-    fig, axes = plt.subplots(1, 2, figsize=(14, 5))
-    
-    ax = axes[0]
-    if 'training' in lgb_evals and 'valid_1' in lgb_evals:
-        train_loss = lgb_evals['training']['l1']
-        valid_loss = lgb_evals['valid_1']['l1']
-        ax.plot(train_loss, label='Train MAE (L1)', color='blue')
-        ax.plot(valid_loss, label='Valid MAE (L1)', color='orange')
-        ax.set_title(f'Group {group_num} - LightGBM Learning Curve')
-        ax.set_xlabel('Iterations (Trees)')
-        ax.set_ylabel('Loss (MAE - kWh)')
-        ax.legend()
-        ax.grid(True, linestyle='--', alpha=0.6)
-        
-    ax = axes[1]
-    if 'validation_0' in xgb_evals and 'validation_1' in xgb_evals:
-        train_loss = xgb_evals['validation_0']['mae']
-        valid_loss = xgb_evals['validation_1']['mae']
-        ax.plot(train_loss, label='Train MAE', color='blue')
-        ax.plot(valid_loss, label='Valid MAE', color='orange')
-        ax.set_title(f'Group {group_num} - XGBoost Learning Curve')
-        ax.set_xlabel('Iterations (Trees)')
-        ax.set_ylabel('Loss (MAE - kWh)')
-        ax.legend()
-        ax.grid(True, linestyle='--', alpha=0.6)
-        
-    plt.tight_layout()
-    save_path = f"reports/learning_curve_group{group_num}.png"
-    plt.savefig(save_path, dpi=150)
-    plt.close()
 
 def apply_gaussian_augmentation(train_df, group_num, noise_std=0.3):
     df_aug = train_df.copy()
@@ -87,8 +56,72 @@ def apply_gaussian_augmentation(train_df, group_num, noise_std=0.3):
     augmented_df = pd.concat([train_df, df_aug], ignore_index=True)
     return augmented_df
 
-def train_and_evaluate_group(group_num, use_cleansed=False, augment=False, noise_std=0.3, use_gpu=False):
-    print(f"\n==================== Training Group {group_num} ====================")
+def get_loss_params(loss_name, use_gpu=False):
+    """
+    선택된 손실 함수명(rmse, mae, mape)에 맞춰 각 모델의 파라미터를 세팅합니다.
+    """
+    lgb_obj, lgb_metric = 'regression_l1', 'mae'
+    xgb_obj, xgb_metric = 'reg:absoluteerror', 'mae'
+    cb_loss, cb_metric = 'MAE', 'MAE'
+    
+    if loss_name == 'rmse':
+        lgb_obj, lgb_metric = 'regression', 'rmse'
+        xgb_obj, xgb_metric = 'reg:squarederror', 'rmse'
+        cb_loss, cb_metric = 'RMSE', 'RMSE'
+    elif loss_name == 'mape':
+        lgb_obj, lgb_metric = 'mape', 'mape'
+        xgb_obj, xgb_metric = 'reg:absoluteerror', 'mape'
+        cb_loss, cb_metric = 'MAPE', 'MAPE'
+        
+    lgb_params = {
+        'objective': lgb_obj,
+        'metric': lgb_metric,
+        'learning_rate': 0.01,
+        'num_leaves': 31,
+        'max_depth': -1,
+        'min_data_in_leaf': 20,
+        'bagging_fraction': 0.8,
+        'feature_fraction': 0.8,
+        'bagging_freq': 1,
+        'verbosity': -1,
+        'random_state': 42,
+        'n_estimators': 5000
+    }
+    
+    xgb_params = {
+        'objective': xgb_obj,
+        'eval_metric': xgb_metric,
+        'learning_rate': 0.01,
+        'max_depth': 6,
+        'min_child_weight': 20,
+        'subsample': 0.8,
+        'colsample_bytree': 0.8,
+        'random_state': 42,
+        'n_estimators': 5000,
+        'early_stopping_rounds': 1000
+    }
+    if use_gpu:
+        xgb_params['tree_method'] = 'hist'
+        xgb_params['device'] = 'cuda'
+        
+    cb_params = {
+        'loss_function': cb_loss,
+        'eval_metric': cb_metric,
+        'learning_rate': 0.02,
+        'depth': 6,
+        'random_seed': 42,
+        'n_estimators': 5000,
+        'early_stopping_rounds': 1000,
+        'verbose': False
+    }
+    if use_gpu:
+        cb_params['task_type'] = 'GPU'
+        
+    return lgb_params, xgb_params, cb_params
+
+def train_and_evaluate_group_kfold(group_num, loss_name='mae', use_cleansed=False, augment=False, noise_std=0.3, use_gpu=False, n_splits=5):
+    print(f"\n==================== Training Group {group_num} (K-Fold CV) ====================")
+    print(f"  * Loss: {loss_name.upper()}, Folds: {n_splits}")
     
     prefix = "cleansed_" if use_cleansed else ""
     train_path = f"data/{prefix}group{group_num}_train.csv"
@@ -103,175 +136,126 @@ def train_and_evaluate_group(group_num, use_cleansed=False, augment=False, noise
     df = df.dropna(subset=[target_col]).reset_index(drop=True)
     df['forecast_kst_dtm'] = pd.to_datetime(df['forecast_kst_dtm'])
     
-    # Train / Valid 세트 분할 (2024년 Holdout)
-    train_df = df[df['forecast_kst_dtm'] < '2024-01-01 00:00:00'].reset_index(drop=True)
-    valid_df = df[df['forecast_kst_dtm'] >= '2024-01-01 00:00:00'].reset_index(drop=True)
-    
-    if augment:
-        train_df = apply_gaussian_augmentation(train_df, group_num, noise_std=noise_std)
-        
-    print(f"Train size: {train_df.shape[0]}, Valid size: {valid_df.shape[0]}")
-    
     exclude_cols = ['forecast_kst_dtm', target_col]
     feature_cols = [c for c in df.columns if c not in exclude_cols and pd.api.types.is_numeric_dtype(df[c])]
     
-    X_train = train_df[feature_cols]
-    y_train = train_df[target_col]
-    X_valid = valid_df[feature_cols]
-    y_valid = valid_df[target_col]
+    X = df[feature_cols]
+    y = df[target_col]
     
-    # 1. LightGBM 모델 정의 및 학습
-    lgb_params = {
-        'objective': 'regression_l1',
-        'metric': 'mae',
-        'learning_rate': 0.01,
-        'num_leaves': 31,
-        'max_depth': -1,
-        'min_data_in_leaf': 20,
-        'bagging_fraction': 0.8,
-        'feature_fraction': 0.8,
-        'bagging_freq': 1,
-        'verbosity': -1,
-        'random_state': 42,
-        'n_estimators': 5000
-    }
+    # K-Fold 교차 검증 구성
+    kf = KFold(n_splits=n_splits, shuffle=True, random_state=42)
     
-    lgb_model = lgb.LGBMRegressor(**lgb_params)
-    lgb_callbacks = [lgb.early_stopping(stopping_rounds=1000, verbose=False)]
+    # Out-of-Fold (OOF) 예측 결과 저장소
+    oof_lgb = np.zeros(len(df))
+    oof_xgb = np.zeros(len(df))
+    oof_cb = np.zeros(len(df))
     
-    lgb_model.fit(
-        X_train, y_train,
-        eval_set=[(X_train, y_train), (X_valid, y_valid)],
-        callbacks=lgb_callbacks
-    )
-    lgb_evals = lgb_model.evals_result_
+    # 각 폴드별 모델 저장용 폴더
+    os.makedirs('models', exist_ok=True)
     
-    # 2. XGBoost 모델 정의 및 학습
-    xgb_params = {
-        'objective': 'reg:absoluteerror',
-        'eval_metric': 'mae',
-        'learning_rate': 0.01,
-        'max_depth': 6,
-        'min_child_weight': 20,
-        'subsample': 0.8,
-        'colsample_bytree': 0.8,
-        'random_state': 42,
-        'n_estimators': 5000,
-        'early_stopping_rounds': 1000
-    }
-    
-    if use_gpu:
-        xgb_params['tree_method'] = 'hist'
-        xgb_params['device'] = 'cuda'
-        print("  * GPU acceleration is enabled for XGBoost.")
+    for fold, (train_idx, val_idx) in enumerate(kf.split(X, y)):
+        print(f"\n  >>> Fold {fold + 1} / {n_splits} Training...")
+        X_train, y_train = X.iloc[train_idx].reset_index(drop=True), y.iloc[train_idx].reset_index(drop=True)
+        X_val, y_val = X.iloc[val_idx].reset_index(drop=True), y.iloc[val_idx].reset_index(drop=True)
         
-    xgb_model = xgb.XGBRegressor(**xgb_params)
-    xgb_model.fit(
-        X_train, y_train,
-        eval_set=[(X_train, y_train), (X_valid, y_valid)],
-        verbose=False
-    )
-    xgb_evals = xgb_model.evals_result()
-    
-    # 💡 3. CatBoost 모델 정의 및 학습
-    cb_params = {
-        'loss_function': 'MAE',
-        'eval_metric': 'MAE',
-        'learning_rate': 0.01,
-        'depth': 6,
-        'random_seed': 42,
-        'n_estimators': 5000,
-        'early_stopping_rounds': 1000,
-        'verbose': False
-    }
-    
-    # ⚠️ 중요: CatBoost GPU MAE 최적화에는 심각한 수렴 오류(Convergence Issue)가 있습니다.
-    # 따라서 속도가 빠르고 수렴도가 보장되는 CPU 학습으로 무조건 고정합니다.
-    print("  * CatBoost is forced to train on CPU to ensure proper MAE convergence.")
+        # 가우시안 노이즈 증강
+        if augment:
+            train_augmented = pd.concat([X_train, y_train], axis=1)
+            train_augmented = apply_gaussian_augmentation(train_augmented, group_num, noise_std=noise_std)
+            X_train = train_augmented[feature_cols]
+            y_train = train_augmented[target_col]
+            
+        # 모델 파라미터 셋업
+        lgb_params, xgb_params, cb_params = get_loss_params(loss_name, use_gpu=use_gpu)
         
-    cb_model = CatBoostRegressor(**cb_params)
-    cb_model.fit(
-        X_train, y_train,
-        eval_set=(X_valid, y_valid),
-        use_best_model=True
-    )
-    
-    # 학습 곡선 시각화 그래프 저장 호출 (LGBM, XGBoost만)
-    plot_learning_curves(group_num, lgb_evals, xgb_evals)
-    
-    # 4. 검증 세트 예측 및 3-way 앙상블 평가 (단순 평균)
-    lgb_preds = np.clip(lgb_model.predict(X_valid), 0, None)
-    xgb_preds = np.clip(xgb_model.predict(X_valid), 0, None)
-    cb_preds = np.clip(cb_model.predict(X_valid), 0, None)
-    
-    # LGBM + XGB + CatBoost 3개 앙상블
-    ensemble_preds = (lgb_preds + xgb_preds + cb_preds) / 3.0
+        # 💡 [Optuna 최적 하이퍼파라미터 동적 로드]
+        optuna_path = 'data/optuna_best_params.json'
+        if os.path.exists(optuna_path):
+            try:
+                with open(optuna_path, 'r') as f:
+                    optuna_data = json.load(f)
+                
+                # 저장된 파라미터의 loss와 현재 실행하려는 loss가 같을 때만 매핑
+                if optuna_data.get('loss_name') == loss_name:
+                    g_opt = optuna_data.get('params', {}).get(str(group_num), {})
+                    if 'lgb' in g_opt:
+                        lgb_params.update(g_opt['lgb'])
+                    if 'xgb' in g_opt:
+                        xgb_params.update(g_opt['xgb'])
+                    if 'cb' in g_opt:
+                        cb_params.update(g_opt['cb'])
+                        cb_params['loss_function'] = 'RMSE' if loss_name == 'rmse' else ('MAPE' if loss_name == 'mape' else 'MAE')
+                        if use_gpu:
+                            cb_params['task_type'] = 'GPU'
+            except Exception as e:
+                print(f"    - Warning: Failed to parse Optuna params json. ({e})")
+        
+        # LightGBM 학습
+        lgb_model = lgb.LGBMRegressor(**lgb_params)
+        lgb_callbacks = [lgb.early_stopping(stopping_rounds=800, verbose=False)]
+        lgb_model.fit(
+            X_train, y_train,
+            eval_set=[(X_val, y_val)],
+            callbacks=lgb_callbacks
+        )
+        oof_lgb[val_idx] = np.clip(lgb_model.predict(X_val), 0, None)
+        
+        # XGBoost 학습
+        xgb_model = xgb.XGBRegressor(**xgb_params)
+        xgb_model.fit(
+            X_train, y_train,
+            eval_set=[(X_val, y_val)],
+            verbose=False
+        )
+        oof_xgb[val_idx] = np.clip(xgb_model.predict(X_val), 0, None)
+        
+        # CatBoost 학습
+        cb_model = CatBoostRegressor(**cb_params)
+        cb_model.fit(
+            X_train, y_train,
+            eval_set=(X_val, y_val),
+            use_best_model=True
+        )
+        oof_cb[val_idx] = np.clip(cb_model.predict(X_val), 0, None)
+        
+        # 각 폴드별 모델 디스크 저장
+        with open(f"models/lgb_group{group_num}_fold{fold}.pkl", 'wb') as f:
+            pickle.dump(lgb_model, f)
+        with open(f"models/xgb_group{group_num}_fold{fold}.pkl", 'wb') as f:
+            pickle.dump(xgb_model, f)
+        with open(f"models/cb_group{group_num}_fold{fold}.pkl", 'wb') as f:
+            pickle.dump(cb_model, f)
+            
+    # 3-way OOF 앙상블 생성
+    oof_ensemble = (oof_lgb + oof_xgb + oof_cb) / 3.0
     
     # 후처리 최적화 보정 파라미터 적용
     pp = POST_PROCESS_PARAMS[group_num]
-    ensemble_preds_scaled = ensemble_preds * pp['alpha'] + pp['beta']
+    oof_ensemble_scaled = oof_ensemble * pp['alpha'] + pp['beta']
     
     capacity = CAPACITY_KWH[group_num]
-    ensemble_preds_scaled = np.clip(ensemble_preds_scaled, 0, capacity)
-    lgb_preds = np.clip(lgb_preds, 0, capacity)
-    xgb_preds = np.clip(xgb_preds, 0, capacity)
-    cb_preds = np.clip(cb_preds, 0, capacity)
+    oof_ensemble_scaled = np.clip(oof_ensemble_scaled, 0, capacity)
+    oof_lgb = np.clip(oof_lgb, 0, capacity)
+    oof_xgb = np.clip(oof_xgb, 0, capacity)
+    oof_cb = np.clip(oof_cb, 0, capacity)
     
-    # 각 단일 모델들 성능 측정
-    _, lgb_nmae, lgb_ficr = calculate_group_metric(y_valid, lgb_preds, capacity)
-    _, xgb_nmae, xgb_ficr = calculate_group_metric(y_valid, xgb_preds, capacity)
-    _, cb_nmae, cb_ficr = calculate_group_metric(y_valid, cb_preds, capacity)
+    # 성능 집계
+    _, lgb_nmae, lgb_ficr = calculate_group_metric(y, oof_lgb, capacity)
+    _, xgb_nmae, xgb_ficr = calculate_group_metric(y, oof_xgb, capacity)
+    _, cb_nmae, cb_ficr = calculate_group_metric(y, oof_cb, capacity)
     
-    # 3-way 앙상블 성능 측정
-    score, one_minus_nmae, ficr = calculate_group_metric(y_valid, ensemble_preds_scaled, capacity)
+    score, one_minus_nmae, ficr = calculate_group_metric(y, oof_ensemble_scaled, capacity)
     
-    print(f"[Valid Metric - Group {group_num} (3-way Tuned)]")
+    print(f"\n[OOF Valid Summary - Group {group_num} ({loss_name.upper()} {n_splits}-Fold)]")
     print(f"  * LightGBM - 1-NMAE: {lgb_nmae:.5f}, FICR: {lgb_ficr:.5f}")
     print(f"  * XGBoost  - 1-NMAE: {xgb_nmae:.5f}, FICR: {xgb_ficr:.5f}")
     print(f"  * CatBoost - 1-NMAE: {cb_nmae:.5f}, FICR: {cb_ficr:.5f}")
     print(f"  * Ensemble - 1-NMAE: {one_minus_nmae:.5f}, FICR: {ficr:.5f}")
-    print(f"  * Total Score: {score:.5f}")
+    print(f"  * OOF Score: {score:.5f}")
     
-    # 5. 전체 데이터로 최종 Retrain
-    print(f"Retraining final models on all data (2022~2024)...")
-    X_all = df[feature_cols]
-    y_all = df[target_col]
-    
-    if augment:
-        augmented_all = apply_gaussian_augmentation(df, group_num, noise_std=noise_std)
-        X_all = augmented_all[feature_cols]
-        y_all = augmented_all[target_col]
-        
-    # LightGBM Retrain
-    lgb_best_iter = lgb_model.best_iteration_ if lgb_model.best_iteration_ > 0 else 1000
-    lgb_params['n_estimators'] = int(lgb_best_iter * 1.1)
-    final_lgb = lgb.LGBMRegressor(**lgb_params)
-    final_lgb.fit(X_all, y_all)
-    
-    # XGBoost Retrain
-    xgb_best_iter = xgb_model.best_iteration if xgb_model.best_iteration > 0 else 1000
-    xgb_params.pop('early_stopping_rounds', None)
-    xgb_params['n_estimators'] = int(xgb_best_iter * 1.1)
-    final_xgb = xgb.XGBRegressor(**xgb_params)
-    final_xgb.fit(X_all, y_all)
-    
-    # CatBoost Retrain
-    cb_best_iter = cb_model.get_best_iteration() if cb_model.get_best_iteration() > 0 else 1000
-    cb_params.pop('early_stopping_rounds', None)
-    cb_params['n_estimators'] = int(cb_best_iter * 1.1)
-    final_cb = CatBoostRegressor(**cb_params)
-    final_cb.fit(X_all, y_all)
-    
-    # 모델 저장
-    os.makedirs('models', exist_ok=True)
-    with open(f"models/lgb_group{group_num}.pkl", 'wb') as f:
-        pickle.dump(final_lgb, f)
-    with open(f"models/xgb_group{group_num}.pkl", 'wb') as f:
-        pickle.dump(final_xgb, f)
-    with open(f"models/cb_group{group_num}.pkl", 'wb') as f:
-        pickle.dump(final_cb, f)
-        
-    print(f"Final models saved for Group {group_num}")
+    # 후처리 튜닝에 사용할 수 있도록 예측 OOF값 디스크 임시 저장 (Grid Search 스크립트 연계용)
+    os.makedirs('data', exist_ok=True)
+    np.savez(f"data/oof_preds_group{group_num}.npz", y_true=y.values, y_pred=oof_ensemble, capacity=capacity)
     
     return {
         'score': score,
@@ -280,20 +264,30 @@ def train_and_evaluate_group(group_num, use_cleansed=False, augment=False, noise
     }
 
 def main():
-    parser = argparse.ArgumentParser(description="Train and log BARAM 2026 Model results.")
-    parser.add_argument('--model-name', type=str, default="LightGBM + XGBoost + CatBoost", help="Name of the model framework")
-    parser.add_argument('--features', type=str, default="All Physics + Lags + 3-way Ensemble", help="Description of features used")
-    parser.add_argument('--notes', type=str, default="3-way GBDTs Ensemble (XGB: GPU, CB: CPU)", help="Notes or next steps for the run")
+    parser = argparse.ArgumentParser(description="K-Fold Cross Validation for BARAM 2026.")
+    parser.add_argument('--model-name', type=str, default="LGB + XGB + CatBoost (KFold)", help="Name of the model framework")
+    parser.add_argument('--features', type=str, default="All Physics + Lags + 3-way K-Fold", help="Description of features used")
+    parser.add_argument('--notes', type=str, default="TPE optimized GBDTs with K-Fold Ensemble", help="Notes or next steps for the run")
     parser.add_argument('--log-file', type=str, default="experiment_log.md", help="Path to markdown experiment log file")
     parser.add_argument('--cleansed', action='store_true', help="Use cleansed train dataset")
     parser.add_argument('--augment', action='store_true', help="Apply gaussian noise augmentation to training sets")
     parser.add_argument('--noise-std', type=float, default=0.3, help="Standard deviation of gaussian noise for wind speed")
-    parser.add_argument('--gpu', action='store_true', help="Enable GPU acceleration for XGBoost")
+    parser.add_argument('--gpu', action='store_true', help="Enable GPU acceleration for XGBoost and CatBoost")
+    parser.add_argument('--loss', type=str, default='mae', choices=['rmse', 'mae', 'mape'], help="Loss function for training")
+    parser.add_argument('--folds', type=int, default=5, help="Number of K-Fold cross validation splits")
     args = parser.parse_args()
 
     results = {}
     for g in [1, 2, 3]:
-        res = train_and_evaluate_group(g, use_cleansed=args.cleansed, augment=args.augment, noise_std=args.noise_std, use_gpu=args.gpu)
+        res = train_and_evaluate_group_kfold(
+            group_num=g,
+            loss_name=args.loss,
+            use_cleansed=args.cleansed,
+            augment=args.augment,
+            noise_std=args.noise_std,
+            use_gpu=args.gpu,
+            n_splits=args.folds
+        )
         if res:
             results[g] = res
             
@@ -301,7 +295,7 @@ def main():
         avg_score = np.mean([r['score'] for r in results.values()])
         avg_nmae = np.mean([r['one_minus_nmae'] for r in results.values()])
         avg_ficr = np.mean([r['ficr'] for r in results.values()])
-        print("\n==================== Validation Summary (3-way Ensemble) ====================")
+        print("\n==================== K-Fold CV Validation Summary ====================")
         print(f"Mean 1-NMAE: {avg_nmae:.5f}")
         print(f"Mean FICR  : {avg_ficr:.5f}")
         print(f"Mean Score : {avg_score:.5f}")
@@ -312,7 +306,7 @@ def main():
             model_name=args.model_name,
             features_desc=args.features,
             group_results=results,
-            notes=args.notes
+            notes=f"Loss: {args.loss.upper()}, CV: {args.folds}-Folds, {args.notes}"
         )
 
 if __name__ == '__main__':
