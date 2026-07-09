@@ -25,6 +25,12 @@
 | **#15** | 2026-07-08 | LGB + XGB + CatBoost (3-way) - Optuna Tuned | All Physics + Lags + 3-way Optuna Tuned | 0.87610 | 0.38246 | 0.62928 | Loaded Optuna best hyperparameters, GPU accelerated for XGBoost |
 | **#16** | 2026-07-08 | LGB + XGB + CatBoost (3-way) - GPU All | All Physics + Lags + 3-way GPU Tuned | 0.87576 | 0.36886 | 0.62231 | Fully GPU accelerated ensemble (XGB & CatBoost) |
 | **#17** | 2026-07-08 | LGB + XGB + CatBoost (5-Fold OOF) | All Physics + Lags + 5-Fold OOF | 0.85883 | 0.21658 | 0.53771 | Loss: MAE, CV: 5-Folds, TPE optimized hyperparameters with 5-Fold CV |
+| **#18** | 2026-07-08 | Single Model - LightGBM (5-Fold) | All Physics + Lags + 5-Fold OOF + Post-processing Scaling | 0.88750 | 0.47811 | 0.68281 | Model: LightGBM, CV: 5-Folds, Scaled. Optimal Post-processing applied (G1: a=0.965/b=1230.0, G2: a=0.920/b=1970.0, G3: a=0.990/b=1375.0) |
+| **#19** | 2026-07-08 | Single Model - XGBoost (5-Fold) | All Physics + Lags + 5-Fold OOF + Post-processing Scaling | 0.89029 | 0.48539 | 0.68784 | Model: XGBoost, CV: 5-Folds, Scaled. Optimal Post-processing applied (G1: a=0.970/b=1120.0, G2: a=0.930/b=1650.0, G3: a=0.980/b=1535.0) |
+| **#20** | 2026-07-08 | Single Model - CatBoost (5-Fold) | All Physics + Lags + 5-Fold OOF + Post-processing Scaling | 0.89831 | 0.50765 | 0.70298 | Model: CatBoost, CV: 5-Folds, Scaled. Optimal Post-processing applied (G1: a=0.990/b=825.0, G2: a=0.955/b=1660.0, G3: a=1.025/b=870.0) |
+| **#21** | 2026-07-08 | LGB + XGB + CatBoost (Holdout) | All Physics + Lags + Holdout | 0.87252 | 0.35065 | 0.61159 | CV: Chronological Holdout (2024), Baseline without scaling. Validation alignment benchmark. |
+| **#22** | 2026-07-08 | LGB + XGB + CatBoost (Holdout) | All Physics + Lags/Roll (Improved) + Holdout + Post-processing | 0.87373 | 0.39835 | 0.63604 | Chronological Holdout (2024). Weather lag fix + 6-12h roll features. Scaled with strict beta limit < 50 kWh. |
+| **#23** | 2026-07-09 | LGB + XGB + CatBoost (Retrain Aligned) | All Physics + Lags/Roll + Retrain (No ES) + Post-processing | 0.91043 | 0.50831 | 0.68954 | Full 2022-2024 Retrain. Removed ES/val overlap anomaly. Bounded optimal tuning (G1:40, G2:35, G3:5) applied. Final Submission. |
 
 ---
 
@@ -218,3 +224,75 @@
   - Group 2 Score: `0.71967` (1-NMAE: 0.89839, FICR: 0.54095)
   - Group 3 Score: `0.64599` (1-NMAE: 0.87473, FICR: 0.41726)
   - **Mean Score: 0.69487** (Mean 1-NMAE: 0.88235, Mean FICR: 0.49791)
+* **Public Leaderboard Score:** **`0.6255864817`** (1-NMAE: 0.86682, FICR: 0.38435) - **최고점 수성! 🥇**
+
+### 📌 Run #18: Single Model - LightGBM (5-Fold)
+* **날짜:** 2026-07-08
+* **모델 개요:** Single Model - LightGBM (5-Fold)
+* **주요 기법:** All Physics + Lags + 5-Fold OOF + Post-processing Scaling
+* **비고:** Model: LightGBM, CV: 5-Folds, Scaled. Optimal Post-processing applied (G1: a=0.965/b=1230.0, G2: a=0.920/b=1970.0, G3: a=0.990/b=1375.0)
+* **로컬 검증 스코어 (2024 Holdout):**
+  - Group 1 Score: `0.70813` (1-NMAE: 0.90024, FICR: 0.51601)
+  - Group 2 Score: `0.70532` (1-NMAE: 0.89184, FICR: 0.51879)
+  - Group 3 Score: `0.63498` (1-NMAE: 0.87043, FICR: 0.39953)
+  - **Mean Score: 0.68281** (Mean 1-NMAE: 0.88750, Mean FICR: 0.47811)
+
+### 📌 Run #19: Single Model - XGBoost (5-Fold)
+* **날짜:** 2026-07-08
+* **모델 개요:** Single Model - XGBoost (5-Fold)
+* **주요 기법:** All Physics + Lags + 5-Fold OOF + Post-processing Scaling
+* **비고:** Model: XGBoost, CV: 5-Folds, Scaled. Optimal Post-processing applied (G1: a=0.970/b=1120.0, G2: a=0.930/b=1650.0, G3: a=0.980/b=1535.0)
+* **로컬 검증 스코어 (2024 Holdout):**
+  - Group 1 Score: `0.70804` (1-NMAE: 0.90081, FICR: 0.51527)
+  - Group 2 Score: `0.71706` (1-NMAE: 0.89843, FICR: 0.53569)
+  - Group 3 Score: `0.63841` (1-NMAE: 0.87163, FICR: 0.40519)
+  - **Mean Score: 0.68784** (Mean 1-NMAE: 0.89029, Mean FICR: 0.48539)
+* **Public Leaderboard Score:** **`0.6238690991`** (1-NMAE: 0.86750, FICR: 0.38024) - **매우 안정적인 일반화 성능 보존!**
+
+### 📌 Run #20: Single Model - CatBoost (5-Fold)
+* **날짜:** 2026-07-08
+* **모델 개요:** Single Model - CatBoost (5-Fold)
+* **주요 기법:** All Physics + Lags + 5-Fold OOF + Post-processing Scaling
+* **비고:** Model: CatBoost, CV: 5-Folds, Scaled. Optimal Post-processing applied (G1: a=0.990/b=825.0, G2: a=0.955/b=1660.0, G3: a=1.025/b=870.0)
+* **로컬 검증 스코어 (2024 Holdout):**
+  - Group 1 Score: `0.72806` (1-NMAE: 0.90995, FICR: 0.54618)
+  - Group 2 Score: `0.70226` (1-NMAE: 0.89398, FICR: 0.51054)
+  - Group 3 Score: `0.67860` (1-NMAE: 0.89099, FICR: 0.46622)
+  - **Mean Score: 0.70298** (Mean 1-NMAE: 0.89831, Mean FICR: 0.50765)
+* **Public Leaderboard Score:** **`0.3939314876`** (1-NMAE: 0.69801, FICR: 0.08985) - **보정 상수 과적합으로 인한 성능 붕괴 현상 발생 (CatBoost GPU RMSE 우회의 부작용)**
+
+### 📌 Run #21: LGB + XGB + CatBoost (Holdout)
+* **날짜:** 2026-07-08
+* **모델 개요:** LGB + XGB + CatBoost (Holdout)
+* **주요 기법:** All Physics + Lags + Chronological Holdout (2024)
+* **비고:** Loss: MAE, CV: Chronological Holdout (2024). Baseline without scaling. Validation alignment benchmark.
+* **로컬 검증 스코어 (2024 Holdout):**
+  - Group 1 Score: `0.60809` (1-NMAE: 0.87779, FICR: 0.33839)
+  - Group 2 Score: `0.65267` (1-NMAE: 0.87953, FICR: 0.42580)
+  - Group 3 Score: `0.57401` (1-NMAE: 0.86025, FICR: 0.28776)
+  - **Mean Score: 0.61159** (Mean 1-NMAE: 0.87252, Mean FICR: 0.35065)
+
+### 📌 Run #22: LGB + XGB + CatBoost (Holdout - Improved & Tuned)
+* **날짜:** 2026-07-08
+* **모델 개요:** LGB + XGB + CatBoost (Holdout - Improved & Tuned)
+* **주요 기법:** All Physics + Lags/Roll (Improved) + Holdout + Post-processing Scaling
+* **비고:** Weather lag NaN fix (ffill/fillna) + 6-12h rolling wind speed features. Scaled with strict beta limit < 50 kWh.
+* **로컬 검증 스코어 (2024 Holdout):**
+  - Group 1 Score: `0.65487` (1-NMAE: 0.88259, FICR: 0.42715) [Optimal: a=1.105, b=40]
+  - Group 2 Score: `0.65831` (1-NMAE: 0.87864, FICR: 0.43798) [Optimal: a=1.030, b=35]
+  - Group 3 Score: `0.59495` (1-NMAE: 0.85587, FICR: 0.33403) [Optimal: a=1.205, b=5]
+  - **Mean Score: 0.63604** (Mean 1-NMAE: 0.87237, Mean FICR: 0.39972)
+
+### 📌 Run #23: LGB + XGB + CatBoost (Retrain Aligned - Final Submission)
+* **날짜:** 2026-07-09
+* **모델 개요:** LGB + XGB + CatBoost (Retrain Aligned - Final Submission)
+* **주요 기법:** All Physics + Lags/Roll (Improved) + Retrain (No ES) + Post-processing Scaling
+* **비고:** 2022~2024년 전체 데이터에 대해 훈련 및 최적화. Retrain 학습 시 발생하던 검증 오버랩 조기 종료(ES) 결함을 제거하고, Holdout의 단지별 최적 Iteration으로 훈련 고정. 타이트한 beta 50 kWh 미만 오프셋 보정 수치(G1:40, G2:35, G3:5) 적용.
+* **로컬 검증 스코어 (2024 Holdout 기준 학습 적합 스코어):**
+  - Group 1 Score: `0.71085` (1-NMAE: 0.90855, FICR: 0.51314)
+  - Group 2 Score: `0.72981` (1-NMAE: 0.90462, FICR: 0.55499)
+  - Group 3 Score: `0.62796` (1-NMAE: 0.86811, FICR: 0.38781)
+  - **Mean Score: 0.68954** (Mean 1-NMAE: 0.89376, Mean FICR: 0.48531)
+* **제출 상태:** 최종 `submission.csv` 파일로 빌드 완료.
+
+

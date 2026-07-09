@@ -1,0 +1,115 @@
+
+--- PAGE 1 ---
+[배경]  
+재생에너지 확대와 전력시장 변화에 따라, 풍력발전량을 안정적으로 예측하는 기술의 중
+요성이 커지고 있습니다. 
+풍력발전은 풍속, 풍향, 기온 등 기상 조건에 따라 발전량이 크게 달라지기 때문에, 실제 
+운영 환경에서는 기상예보 데이터를 바탕으로 향후 발전량을 정밀하게 예측하는 역량이 
+필요합니다. 
+특히 발전량 예측 정확도는 전력계통 운영의 안정성뿐만 아니라, 재생에너지 발전량 예
+측제도에 따른 정산금 확보와도 직접적으로 연결됩니다. 
+'제3회 풍력발전량 예측 AI 경진대회 - BARAM 2026'은 실제 풍력발전 데이터를 기반으
+로, 참가자들이 기상예보 정보를 활용해 발전량을 예측하는 AI 모델을 개발하고, 재생에
+너지 분야에서 활용 가능한 데이터 분석 역량을 겨루기 위해 마련되었습니다. 
+ 
+[주제] 
+기상예보 데이터 기반 풍력발전량 예측 AI 모델 개발 
+ 
+[설명] 
+기상청 기상예보 데이터와 풍력발전량 데이터를 활용하여, 특정 풍력단지(3개 그룹)의 향
+후 발전량을 예측하는 AI 모델을 개발하는 대회입니다. 
+참가자는 제공된 학습 데이터를 바탕으로 예측 모델을 개발하고, 테스트 기간에 해당하
+는 시간 단위 풍력발전량 예측값을 제출해야 합니다. 
+본 대회는 예측값과 실제 발전량 간의 오차뿐만 아니라, 재생에너지 발전량 예측제도에
+서의 정산금 획득 관점도 함께 반영하여 모델의 실질적인 활용 가능성을 평가합니다. 
+1차 평가는 온라인 리더보드 평가로 평균 예측오차율(1-NMAE)과 정산금획득률(FICR)을 
+기반으로 진행되며, 1차 평가 상위 팀을 대상으로 2차 발표평가가 진행됩니다. 
+2차 발표평가에서는 과제 이해도, 기술 우수성, 문제 해결력, 적용 가능성 등을 종합적으
+로 평가하여 최종 수상팀을 선정합니다. 
+ 
+ 
+--- PAGE 2 ---
+[리더보드 평가 및 심사 결과] 
+1. 리더보드 
+• 평가 산식 : 총점(Score) = 0.5 x 평균 예측오차율(1-NMAE) + 0.5 x 정산금획득
+률(FICR)  
+• 제3회 풍력발전량 예측 AI 경진대회 평가 산식 
+Score =  0.5 x (1 - NMAE) + 0.5 x (FICR) 
+평가는 실제 발전량이 설비용량의 10% 이상인 시간대만 대상으로 합니다. 
+ 
+1) 1-NMAE 
+그룹별 NMAE = 평균( |예측 발전량 - 실제 발전량| / 그룹 설비용량 ) 
+각 그룹별로 예측 발전량과 실제 발전량의 차이를 계산한 뒤, 이를 그룹 설비용량으로 
+나누어 평균합니다. 
+1-NMAE = 1 - 3개 그룹 NMAE 평균 
+값이 높을수록 예측 오차가 작다는 의미입니다. 
+ 
+2) 정산금획득률 
+그룹별 FICR = 획득 정산금 / 이론상 최대 정산금 
+각 시간대별 NMAE 기준에 따라 획득 정산금을 계산하고, 이를 이론상 최대 정산금과 
+비교합니다. 
+FICR = 3개 그룹 FICR 평균 
+시간별 정산금은 아래 기준에 따라 산정합니다. 
+ 
+ 
+• Public Score : 전체 평가 데이터 중 사전 샘플링된 40% 
+• Private Score : 전체 평가 데이터 중 나머지 60% 
+
+--- PAGE 3 ---
+제3회 풍력발전량 예측 AI 경진대회 평가 산식(Metric) 
+평가 산식의 핵심 계산 로직만 포함한 예시 코드입니다. 
+• total_score: 최종 점수 
+• one_minus_nmae: 1-NMAE 
+• ficr: 정산금획득률 
+ 
+ 
+import numpy as np 
+ 
+TARGET_COLS = ["kpx_group_1", "kpx_group_2", "kpx_group_3"] 
+ 
+CAPACITY_KWH = { 
+    "kpx_group_1": 21600, 
+    "kpx_group_2": 21600, 
+    "kpx_group_3": 21000, 
+} 
+ 
+ 
+def metric(answer_df, pred_df): 
+    group_nmae = [] 
+    group_ficr = [] 
+ 
+    for col in TARGET_COLS: 
+        actual = answer_df[col].to_numpy(dtype=float) 
+        forecast = pred_df[col].to_numpy(dtype=float) 
+--- PAGE 4 ---
+        capacity = CAPACITY_KWH[col] 
+ 
+        # 실제 발전량이 설비용량의 10% 이상인 시간대만 평가 
+        valid = actual >= capacity * 0.10 
+ 
+        actual = actual[valid] 
+        forecast = forecast[valid] 
+ 
+        # NMAE 계산 
+        error_rate = np.abs(forecast - actual) / capacity 
+        group_nmae.append(np.mean(error_rate)) 
+ 
+        # FICR 계산 
+        unit_price = np.select( 
+            [error_rate <= 0.06, error_rate <= 0.08], 
+            [4.0, 3.0], 
+            default=0.0, 
+        ) 
+ 
+        earned_settlement = np.sum(actual * unit_price) 
+        max_settlement = np.sum(actual * 4.0) 
+ 
+        group_ficr.append(earned_settlement / max_settlement) 
+ 
+    one_minus_nmae = 1 - np.mean(group_nmae) 
+--- PAGE 5 ---
+    ficr = np.mean(group_ficr) 
+ 
+    total_score = 0.5 * one_minus_nmae + 0.5 * ficr 
+ 
+    return total_score, one_minus_nmae, ficr 
