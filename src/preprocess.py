@@ -4,7 +4,7 @@ import argparse
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 import pandas as pd
 import numpy as np
-from utils import parse_dms_to_dd, calculate_idw_weights, apply_idw, add_wind_features
+from utils import parse_dms_to_dd, calculate_idw_weights, apply_idw, add_wind_features, build_power_curve_lookup, apply_power_curve
 
 # 각 그룹별 설비용량 (kWh)
 CAPACITY_KWH = {
@@ -156,28 +156,61 @@ def main():
         train_features = pd.merge(g_ldaps_train, g_gfs_train, on='forecast_kst_dtm', how='inner')
         test_features = pd.merge(g_ldaps_test, g_gfs_test, on='forecast_kst_dtm', how='inner')
         
-        # 💡 [시계열 지연 및 롤링 피처 추가]
+        # 💡 [확장 시계열 지연 및 롤링 피처]
         def add_time_series_features(df):
             # 시간순 정렬
             df = df.sort_values('forecast_kst_dtm').reset_index(drop=True)
             
-            # LDAPS 10m 풍속 지연 및 이동평균
-            df['ldaps_ws_10m_lag1'] = df['ldaps_ldaps_ws_10m'].shift(1)
-            df['ldaps_ws_10m_lag2'] = df['ldaps_ldaps_ws_10m'].shift(2)
-            df['ldaps_ws_10m_roll_mean3'] = df['ldaps_ldaps_ws_10m'].rolling(window=3, min_periods=1).mean()
-            df['ldaps_ws_10m_roll_std3'] = df['ldaps_ldaps_ws_10m'].rolling(window=3, min_periods=1).std().fillna(0.0)
+            ldaps_ws = df['ldaps_ldaps_ws_10m']
+            gfs_ws = df['gfs_gfs_ws_100m']
             
-            # GFS 100m 풍속 지연 및 이동평균
-            df['gfs_ws_100m_lag1'] = df['gfs_gfs_ws_100m'].shift(1)
-            df['gfs_ws_100m_lag2'] = df['gfs_gfs_ws_100m'].shift(2)
-            df['gfs_ws_100m_roll_mean3'] = df['gfs_gfs_ws_100m'].rolling(window=3, min_periods=1).mean()
-            df['gfs_ws_100m_roll_std3'] = df['gfs_gfs_ws_100m'].rolling(window=3, min_periods=1).std().fillna(0.0)
+            # --- LDAPS 10m 풍속 Lag ---
+            for lag in [1, 2, 3, 6]:
+                df[f'ldaps_ws_10m_lag{lag}'] = ldaps_ws.shift(lag)
+            
+            # --- LDAPS 10m 풍속 Rolling ---
+            for win in [3, 6, 12]:
+                df[f'ldaps_ws_10m_roll_mean{win}'] = ldaps_ws.rolling(window=win, min_periods=1).mean()
+                df[f'ldaps_ws_10m_roll_std{win}'] = ldaps_ws.rolling(window=win, min_periods=1).std().fillna(0.0)
+            
+            # --- LDAPS 풍속 변화량 (gradient) ---
+            df['ldaps_ws_10m_diff1'] = ldaps_ws.diff(1)
+            df['ldaps_ws_10m_diff3'] = ldaps_ws.diff(3)
+            
+            # --- LDAPS 풍속 변동성 (6h max-min range) ---
+            df['ldaps_ws_10m_range6'] = ldaps_ws.rolling(window=6, min_periods=1).max() - ldaps_ws.rolling(window=6, min_periods=1).min()
+            
+            # --- GFS 100m 풍속 Lag ---
+            for lag in [1, 2, 3, 6]:
+                df[f'gfs_ws_100m_lag{lag}'] = gfs_ws.shift(lag)
+            
+            # --- GFS 100m 풍속 Rolling ---
+            for win in [3, 6, 12]:
+                df[f'gfs_ws_100m_roll_mean{win}'] = gfs_ws.rolling(window=win, min_periods=1).mean()
+                df[f'gfs_ws_100m_roll_std{win}'] = gfs_ws.rolling(window=win, min_periods=1).std().fillna(0.0)
+            
+            # --- GFS 풍속 변화량 ---
+            df['gfs_ws_100m_diff1'] = gfs_ws.diff(1)
+            df['gfs_ws_100m_diff3'] = gfs_ws.diff(3)
+            
+            # --- GFS 풍속 변동성 ---
+            df['gfs_ws_100m_range6'] = gfs_ws.rolling(window=6, min_periods=1).max() - gfs_ws.rolling(window=6, min_periods=1).min()
+            
+            # --- 기압 변화율 (기상 전선 감지) ---
+            if 'ldaps_surface_0_sp' in df.columns:
+                df['ldaps_pressure_diff1'] = df['ldaps_surface_0_sp'].diff(1)
+                df['ldaps_pressure_diff3'] = df['ldaps_surface_0_sp'].diff(3)
+            if 'gfs_surface_0_sp' in df.columns:
+                df['gfs_pressure_diff1'] = df['gfs_surface_0_sp'].diff(1)
+                df['gfs_pressure_diff3'] = df['gfs_surface_0_sp'].diff(3)
+            
+            # --- LDAPS/GFS 풍속 교차 비율 ---
+            df['ws_ldaps_gfs_ratio'] = ldaps_ws / (gfs_ws + 1e-6)
             
             # 첫머리 결측치 채우기 (Back-fill)
-            df['ldaps_ws_10m_lag1'] = df['ldaps_ws_10m_lag1'].bfill()
-            df['ldaps_ws_10m_lag2'] = df['ldaps_ws_10m_lag2'].bfill()
-            df['gfs_ws_100m_lag1'] = df['gfs_ws_100m_lag1'].bfill()
-            df['gfs_ws_100m_lag2'] = df['gfs_ws_100m_lag2'].bfill()
+            lag_cols = [c for c in df.columns if 'lag' in c or 'diff' in c or 'range' in c or 'pressure_diff' in c]
+            for c in lag_cols:
+                df[c] = df[c].bfill().fillna(0.0)
             
             return df
             
@@ -201,6 +234,32 @@ def main():
             
         train_features = add_advanced_features(train_features)
         test_features = add_advanced_features(test_features)
+        
+        # 💡 [SCADA 파워커브 피처 추가]
+        print(f"  * Applying SCADA power curve features for Group {g}...")
+        if g == 1:
+            pc_lookup = build_power_curve_lookup('open/train/scada_vestas_train.csv', 'vestas', 6)
+        elif g == 2:
+            pc_lookup = build_power_curve_lookup('open/train/scada_vestas_train.csv', 'vestas', 12)
+            # G2는 7~12호기지만, 전체 12호기 curve 사용 (유사 기종)
+        elif g == 3:
+            pc_lookup = build_power_curve_lookup('open/train/scada_unison_train.csv', 'unison', 5)
+        
+        # LDAPS 10m 풍속 기반 예상 출력
+        train_features['scada_power_proxy_ldaps'] = apply_power_curve(train_features['ldaps_ldaps_ws_10m'], pc_lookup)
+        test_features['scada_power_proxy_ldaps'] = apply_power_curve(test_features['ldaps_ldaps_ws_10m'], pc_lookup)
+        
+        # LDAPS 50m 풍속 기반 예상 출력 (허브 높이에 더 근접)
+        train_features['scada_power_proxy_ldaps_50m'] = apply_power_curve(train_features['ldaps_ldaps_ws_50m_max'], pc_lookup)
+        test_features['scada_power_proxy_ldaps_50m'] = apply_power_curve(test_features['ldaps_ldaps_ws_50m_max'], pc_lookup)
+        
+        # GFS 100m 풍속 기반 예상 출력
+        train_features['scada_power_proxy_gfs'] = apply_power_curve(train_features['gfs_gfs_ws_100m'], pc_lookup)
+        test_features['scada_power_proxy_gfs'] = apply_power_curve(test_features['gfs_gfs_ws_100m'], pc_lookup)
+
+        # GFS 80m 풍속 기반 예상 출력 (허브 높이에 더 근접)
+        train_features['scada_power_proxy_gfs_80m'] = apply_power_curve(train_features['gfs_gfs_ws_80m'], pc_lookup)
+        test_features['scada_power_proxy_gfs_80m'] = apply_power_curve(test_features['gfs_gfs_ws_80m'], pc_lookup)
         
         def add_time_features(df):
             times = pd.to_datetime(df['forecast_kst_dtm'])

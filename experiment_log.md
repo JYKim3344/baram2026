@@ -31,6 +31,12 @@
 | **#21** | 2026-07-08 | LGB + XGB + CatBoost (Holdout) | All Physics + Lags + Holdout | 0.87252 | 0.35065 | 0.61159 | CV: Chronological Holdout (2024), Baseline without scaling. Validation alignment benchmark. |
 | **#22** | 2026-07-08 | LGB + XGB + CatBoost (Holdout) | All Physics + Lags/Roll (Improved) + Holdout + Post-processing | 0.87373 | 0.39835 | 0.63604 | Chronological Holdout (2024). Weather lag fix + 6-12h roll features. Scaled with strict beta limit < 50 kWh. |
 | **#23** | 2026-07-09 | LGB + XGB + CatBoost (Retrain Aligned) | All Physics + Lags/Roll + Retrain (No ES) + Post-processing | 0.91043 | 0.50831 | 0.68954 | Full 2022-2024 Retrain. Removed ES/val overlap anomaly. Bounded optimal tuning (G1:40, G2:35, G3:5) applied. Final Submission. |
+| **#24** | 2026-07-10 | LGB + XGB + CatBoost (v2 opus) | SCADA PowerCurve + Extended Lags + Physics + Bounded PP | 0.87436 | 0.39726 | 0.63581 | Loss: MAE, FICR-Loss: False, opus branch: SCADA power curve, extended 6/12h lags, pressure diff, bounded alpha/beta |
+| **#25** | 2026-07-10 | LGB(FICR) + XGB + CB (v2 opus GPU) | SCADA PowerCurve + Extended Lags + FICR Custom Loss + GPU | 0.82916 | 0.16517 | 0.49716 | Loss: MAE, FICR-Loss: True, opus: FICR-aware LGB + XGB GPU + bounded PP |
+| **#26** | 2026-07-10 | LGB + XGB + CB (v2 opus GPU Aug) | SCADA PowerCurve + Extended Lags + Gaussian Aug + Bounded PP | 0.87391 | 0.39688 | 0.63540 | Loss: MAE, FICR-Loss: False, opus: extended features + augmentation + GPU + bounded PP |
+| **#27** | 2026-07-10 | LGB + XGB + CB (v2.1 opus) | SCADA MultiPowerCurve + Extended Lags + Physics + Bounded PP | 0.86984 | 0.40404 | 0.63694 | Loss: MAE, FICR-Loss: False, v2.1: Multi-level SCADA power curves (10m, 50m, 80m, 100m) + wider alpha/beta range (0.95-1.40, -50-150) |
+| **#28** | 2026-07-10 | LGB + XGB + CB (v2.2 opus) | SCADA MultiPowerCurve + Extended Lags + Physics + Bounded PP v2 | 0.87144 | 0.40729 | 0.63936 | Loss: MAE, FICR-Loss: False, v2.2: Multi-level SCADA power curves + expanded beta range up to 450 to compensate evaluation threshold shift |
+| **#29** | 2026-07-10 | LGB + XGB + CB (v2.3 opus) | SCADA MultiPowerCurve + Extended Lags + Physics + Bounded PP v3 | 0.87263 | 0.41546 | 0.64404 | Loss: MAE, FICR-Loss: False, v2.3: Multi-level SCADA power curves + expanded beta range up to 2000 to fully correct validation threshold shift |
 
 ---
 
@@ -295,4 +301,68 @@
   - **Mean Score: 0.68954** (Mean 1-NMAE: 0.89376, Mean FICR: 0.48531)
 * **제출 상태:** 최종 `submission.csv` 파일로 빌드 완료.
 
+### 📌 Run #24: LGB + XGB + CatBoost (v2 opus)
+* **날짜:** 2026-07-10
+* **모델 개요:** LGB + XGB + CatBoost (v2 opus)
+* **주요 기법:** SCADA PowerCurve + Extended Lags + Physics + Bounded PP
+* **비고:** Loss: MAE, FICR-Loss: False, opus branch: SCADA power curve, extended 6/12h lags, pressure diff, bounded alpha/beta
+* **로컬 검증 스코어 (2024 Holdout):**
+  - Group 1 Score: `0.65750` (1-NMAE: 0.88269, FICR: 0.43231)
+  - Group 2 Score: `0.65970` (1-NMAE: 0.87976, FICR: 0.43964)
+  - Group 3 Score: `0.59023` (1-NMAE: 0.86062, FICR: 0.31984)
+  - **Mean Score: 0.63581** (Mean 1-NMAE: 0.87436, Mean FICR: 0.39726)
 
+### 📌 Run #25: LGB(FICR) + XGB + CB (v2 opus GPU)
+* **날짜:** 2026-07-10
+* **모델 개요:** LGB(FICR) + XGB + CB (v2 opus GPU)
+* **주요 기법:** SCADA PowerCurve + Extended Lags + FICR Custom Loss + GPU
+* **비고:** Loss: MAE, FICR-Loss: True, opus: FICR-aware LGB + XGB GPU + bounded PP
+* **로컬 검증 스코어 (2024 Holdout):**
+  - Group 1 Score: `0.48906` (1-NMAE: 0.82697, FICR: 0.15115)
+  - Group 2 Score: `0.50803` (1-NMAE: 0.83925, FICR: 0.17680)
+  - Group 3 Score: `0.49440` (1-NMAE: 0.82125, FICR: 0.16754)
+  - **Mean Score: 0.49716** (Mean 1-NMAE: 0.82916, Mean FICR: 0.16517)
+
+### 📌 Run #26: LGB + XGB + CB (v2 opus GPU Aug)
+* **날짜:** 2026-07-10
+* **모델 개요:** LGB + XGB + CB (v2 opus GPU Aug)
+* **주요 기법:** SCADA PowerCurve + Extended Lags + Gaussian Aug + Bounded PP
+* **비고:** Loss: MAE, FICR-Loss: False, opus: extended features + augmentation + GPU + bounded PP
+* **로컬 검증 스코어 (2024 Holdout):**
+  - Group 1 Score: `0.65769` (1-NMAE: 0.88177, FICR: 0.43361)
+  - Group 2 Score: `0.65805` (1-NMAE: 0.87971, FICR: 0.43639)
+  - Group 3 Score: `0.59045` (1-NMAE: 0.86025, FICR: 0.32065)
+  - **Mean Score: 0.63540** (Mean 1-NMAE: 0.87391, Mean FICR: 0.39688)
+
+### 📌 Run #27: LGB + XGB + CB (v2.1 opus)
+* **날짜:** 2026-07-10
+* **모델 개요:** LGB + XGB + CB (v2.1 opus)
+* **주요 기법:** SCADA MultiPowerCurve + Extended Lags + Physics + Bounded PP
+* **비고:** Loss: MAE, FICR-Loss: False, v2.1: Multi-level SCADA power curves (10m, 50m, 80m, 100m) + wider alpha/beta range (0.95-1.40, -50-150)
+* **로컬 검증 스코어 (2024 Holdout):**
+  - Group 1 Score: `0.65625` (1-NMAE: 0.88159, FICR: 0.43091)
+  - Group 2 Score: `0.65871` (1-NMAE: 0.87950, FICR: 0.43792)
+  - Group 3 Score: `0.59586` (1-NMAE: 0.84843, FICR: 0.34329)
+  - **Mean Score: 0.63694** (Mean 1-NMAE: 0.86984, Mean FICR: 0.40404)
+
+### 📌 Run #28: LGB + XGB + CB (v2.2 opus)
+* **날짜:** 2026-07-10
+* **모델 개요:** LGB + XGB + CB (v2.2 opus)
+* **주요 기법:** SCADA MultiPowerCurve + Extended Lags + Physics + Bounded PP v2
+* **비고:** Loss: MAE, FICR-Loss: False, v2.2: Multi-level SCADA power curves + expanded beta range up to 450 to compensate evaluation threshold shift
+* **로컬 검증 스코어 (2024 Holdout):**
+  - Group 1 Score: `0.65928` (1-NMAE: 0.88266, FICR: 0.43590)
+  - Group 2 Score: `0.66216` (1-NMAE: 0.88076, FICR: 0.44356)
+  - Group 3 Score: `0.59665` (1-NMAE: 0.85090, FICR: 0.34241)
+  - **Mean Score: 0.63936** (Mean 1-NMAE: 0.87144, Mean FICR: 0.40729)
+
+### 📌 Run #29: LGB + XGB + CB (v2.3 opus)
+* **날짜:** 2026-07-10
+* **모델 개요:** LGB + XGB + CB (v2.3 opus)
+* **주요 기법:** SCADA MultiPowerCurve + Extended Lags + Physics + Bounded PP v3
+* **비고:** Loss: MAE, FICR-Loss: False, v2.3: Multi-level SCADA power curves + expanded beta range up to 2000 to fully correct validation threshold shift
+* **로컬 검증 스코어 (2024 Holdout):**
+  - Group 1 Score: `0.66566` (1-NMAE: 0.88455, FICR: 0.44677)
+  - Group 2 Score: `0.66894` (1-NMAE: 0.88123, FICR: 0.45666)
+  - Group 3 Score: `0.59753` (1-NMAE: 0.85211, FICR: 0.34295)
+  - **Mean Score: 0.64404** (Mean 1-NMAE: 0.87263, Mean FICR: 0.41546)

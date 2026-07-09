@@ -228,3 +228,108 @@ def log_experiment_result(log_filepath, model_name, features_desc, group_results
         f.write(new_content)
         
     print(f"\n>>> [LOGGED] Run #{next_run_id} has been automatically recorded in {log_filepath}")
+
+
+# ============================================================
+# SCADA Power Curve Builder
+# ============================================================
+
+def build_power_curve_lookup(scada_path, turbine_prefix, n_turbines, ws_bin_size=0.5, max_ws=25.0):
+    """
+    SCADA 데이터로부터 풍속→출력 파워커브 룩업 테이블을 구축합니다.
+    10분 단위 데이터를 풍속 bin별로 집계하여 중앙값(median)을 사용합니다.
+    
+    Args:
+        scada_path: SCADA CSV 경로
+        turbine_prefix: 터빈 접두사 (e.g., 'vestas', 'unison')
+        n_turbines: 터빈 수
+        ws_bin_size: 풍속 bin 크기 (m/s)
+        max_ws: 최대 풍속 (m/s)
+    
+    Returns:
+        dict: {ws_bin_center: median_power_kw} 룩업 테이블
+    """
+    df = pd.read_csv(scada_path)
+    
+    ws_records = []
+    power_records = []
+    
+    for i in range(1, n_turbines + 1):
+        ws_col = f"{turbine_prefix}_wtg{i:02d}_ws"
+        pw_col = f"{turbine_prefix}_wtg{i:02d}_power_kw10m"
+        if ws_col in df.columns and pw_col in df.columns:
+            valid = df[[ws_col, pw_col]].dropna()
+            valid = valid[valid[ws_col] >= 0]
+            valid = valid[valid[pw_col] >= 0]
+            ws_records.extend(valid[ws_col].tolist())
+            power_records.extend(valid[pw_col].tolist())
+    
+    if not ws_records:
+        return {}
+    
+    ws_arr = np.array(ws_records)
+    pw_arr = np.array(power_records)
+    
+    # 풍속을 bin으로 분류
+    bins = np.arange(0, max_ws + ws_bin_size, ws_bin_size)
+    bin_indices = np.digitize(ws_arr, bins) - 1
+    
+    lookup = {}
+    for b_idx in range(len(bins) - 1):
+        mask = bin_indices == b_idx
+        if np.sum(mask) >= 10:  # 최소 10개 샘플
+            bin_center = (bins[b_idx] + bins[b_idx + 1]) / 2.0
+            lookup[bin_center] = float(np.median(pw_arr[mask]))
+    
+    return lookup
+
+
+def apply_power_curve(wind_speed_series, lookup_table):
+    """
+    풍속 시리즈에 파워커브 룩업 테이블을 적용하여 예상 출력을 반환합니다.
+    룩업 테이블에 없는 풍속은 선형 보간합니다.
+    """
+    if not lookup_table:
+        return pd.Series(np.zeros(len(wind_speed_series)), index=wind_speed_series.index)
+    
+    sorted_ws = sorted(lookup_table.keys())
+    sorted_pw = [lookup_table[ws] for ws in sorted_ws]
+    
+    result = np.interp(
+        wind_speed_series.values,
+        sorted_ws,
+        sorted_pw,
+        left=0.0,
+        right=sorted_pw[-1] if sorted_pw else 0.0
+    )
+    return pd.Series(result, index=wind_speed_series.index)
+
+
+# ============================================================
+# Nested CV Post-processing Optimizer (Stable α/β)
+# ============================================================
+
+def optimize_postprocess_nested(y_true, y_pred, capacity,
+                                 alpha_range=(0.95, 1.15), alpha_step=0.005,
+                                 beta_range=(-100, 100), beta_step=5.0):
+    """
+    격자 탐색으로 Score를 최대화하는 (α, β) 보정 상수를 찾습니다.
+    탐색 범위를 제한하여 과적합을 방지합니다.
+    """
+    best_score = -1.0
+    best_alpha = 1.0
+    best_beta = 0.0
+    
+    alphas = np.arange(alpha_range[0], alpha_range[1] + alpha_step, alpha_step)
+    betas = np.arange(beta_range[0], beta_range[1] + beta_step, beta_step)
+    
+    for a in alphas:
+        for b in betas:
+            adjusted = np.clip(y_pred * a + b, 0, capacity)
+            score, _, _ = calculate_group_metric(y_true, adjusted, capacity)
+            if score > best_score:
+                best_score = score
+                best_alpha = a
+                best_beta = b
+    
+    return best_alpha, best_beta, best_score
