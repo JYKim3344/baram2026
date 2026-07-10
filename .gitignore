@@ -18,6 +18,8 @@ __pycache__/
 
 # Large Outputs and Documents
 submission.csv
+submission_quantile.csv
 *.pdf
 catboost_info/
 taehyeon03_repo/
+models_quantile/
