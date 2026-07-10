@@ -37,6 +37,7 @@
 | **#27** | 2026-07-10 | LGB + XGB + CB (v2.1 opus) | SCADA MultiPowerCurve + Extended Lags + Physics + Bounded PP | 0.86984 | 0.40404 | 0.63694 | Loss: MAE, FICR-Loss: False, v2.1: Multi-level SCADA power curves (10m, 50m, 80m, 100m) + wider alpha/beta range (0.95-1.40, -50-150) |
 | **#28** | 2026-07-10 | LGB + XGB + CB (v2.2 opus) | SCADA MultiPowerCurve + Extended Lags + Physics + Bounded PP v2 | 0.87144 | 0.40729 | 0.63936 | Loss: MAE, FICR-Loss: False, v2.2: Multi-level SCADA power curves + expanded beta range up to 450 to compensate evaluation threshold shift |
 | **#29** | 2026-07-10 | LGB + XGB + CB (v2.3 opus) | SCADA MultiPowerCurve + Extended Lags + Physics + Bounded PP v3 | 0.87263 | 0.41546 | 0.64404 | Loss: MAE, FICR-Loss: False, v2.3: Multi-level SCADA power curves + expanded beta range up to 2000 to fully correct validation threshold shift |
+| **#30** | 2026-07-10 | LGB Quantile Loop (v3) | Quantile Regression + Expected Value Decision (decide) | 0.86763 | 0.41271 | 0.64017 | TPE tuned parameters: G1 lam=2.46, G2 lam=0.93, G3 lam=1.90. Mathematically optimal decision-theoretic forecast under uncertainty. |
 
 ---
 
@@ -366,3 +367,14 @@
   - Group 2 Score: `0.66894` (1-NMAE: 0.88123, FICR: 0.45666)
   - Group 3 Score: `0.59753` (1-NMAE: 0.85211, FICR: 0.34295)
   - **Mean Score: 0.64404** (Mean 1-NMAE: 0.87263, Mean FICR: 0.41546)
+
+### 📌 Run #30: LGB Quantile Loop (v3)
+* **날짜:** 2026-07-10
+* **모델 개요:** LGB Quantile Loop (v3)
+* **주요 기법:** Quantile Regression + Expected Value Decision (decide)
+* **비고:** Optuna TPE tuned parameters: G1 lam=2.46 (num_leaves=78, min_data=457), G2 lam=0.93 (num_leaves=67, min_data=238), G3 lam=1.90 (num_leaves=79, min_data=496). Safe, mathematically optimal decision-theoretic forecast under uncertainty.
+* **로컬 검증 스코어 (2024 Holdout):**
+  - Group 1 Score: `0.65582` (1-NMAE: 0.87936, FICR: 0.43227)
+  - Group 2 Score: `0.66498` (1-NMAE: 0.87339, FICR: 0.45658)
+  - Group 3 Score: `0.59970` (1-NMAE: 0.85013, FICR: 0.34927)
+  - **Mean Score: 0.64017** (Mean 1-NMAE: 0.86763, Mean FICR: 0.41271)
