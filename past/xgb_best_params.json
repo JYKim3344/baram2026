@@ -1,0 +1,29 @@
+{
+    "1": {
+        "learning_rate": 0.06799305650692833,
+        "max_depth": 4,
+        "subsample": 0.851255770531121,
+        "colsample_bytree": 0.9606182341499927,
+        "min_child_weight": 9,
+        "reg_alpha": 8.823646809116951,
+        "reg_lambda": 8.829068271940505
+    },
+    "2": {
+        "learning_rate": 0.042320983476924146,
+        "max_depth": 5,
+        "subsample": 0.7845287520080375,
+        "colsample_bytree": 0.7486565474699153,
+        "min_child_weight": 6,
+        "reg_alpha": 3.9430854299832254,
+        "reg_lambda": 6.957824885056624
+    },
+    "3": {
+        "learning_rate": 0.029884680486096653,
+        "max_depth": 4,
+        "subsample": 0.6442805325947487,
+        "colsample_bytree": 0.6631859077336649,
+        "min_child_weight": 1,
+        "reg_alpha": 2.2190023211787224,
+        "reg_lambda": 3.047404663861317
+    }
+}

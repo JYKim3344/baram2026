@@ -1,8 +1,11 @@
 # Data directories (Large raw and processed files)
 open/
+open_origin/
 data/
 models/
 reports/
+data_anal/saved_models/
+data_anal/saved_models_fusion/
 
 # Python caching
 __pycache__/
@@ -23,3 +26,23 @@ submission_quantile.csv
 catboost_info/
 taehyeon03_repo/
 models_quantile/
+
+# Large Model weights
+past/*.pkl
+*.pkl
+
+# Plot images
+*.png
+data_anal/combo_forecast_plots/
+data_anal/combo_g1_plots/
+data_anal/combo_g2_plots/
+data_anal/combo_g3_plots/
+data_anal/gfs_plots/
+data_anal/group_1_plots/
+data_anal/group_2_plots/
+data_anal/group_3_plots/
+data_anal/labels_plots/
+data_anal/ldaps_plots/
+data_anal/unison_plots/
+data_anal/vestas_plots/
+
